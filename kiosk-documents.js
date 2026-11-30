@@ -1,4 +1,4 @@
-/* Uses the existing Documents/OneDrive service. Never stores credentials in config. */
+/* Uses the existing Documents service. Never stores credentials in config. */
 (function(root){
   const base=root.EduvizeKioskEnvironment.origin;
   const token=()=>root.EduvizeAdminAuth.getToken('documents');let documents=[];let categories=['Ostatní'];const views=new Set();let pending;
@@ -23,7 +23,7 @@
   function node(tag,className,text){const e=document.createElement(tag);if(className)e.className=className;if(text!==undefined)e.textContent=text;return e;}
   function editor(host,item,onChange){
     const panel=node('div','document-button-editor');
-    panel.append(node('p','help','Vyberte existující dokument nebo nahrajte nový do stejného OneDrive jako v Dokumentech. Přihlášení a připojení OneDrive spravujte na rozcestníku Eduvize.'));
+    panel.append(node('p','help','Vyberte existující dokument nebo nahrajte nový do úložiště Eduvize. Přihlášení spravujte na rozcestníku Eduvize.'));
     const load=node('button','edu-admin__button edu-admin__button--secondary','Načíst dokumenty a kategorie');load.type='button';const loadStatus=node('p','edu-upload-status');loadStatus.setAttribute('role','status');loadStatus.setAttribute('aria-live','polite');panel.append(load,loadStatus);
     const label=node('label','edu-admin__field','Existující dokument');const select=node('select');function fillDocuments(){const id=assignedId(item);const options=documents.slice();if(id&&!options.some(doc=>String(doc.id)===id))options.push({id,name:item.label||'Přiřazený dokument'});select.replaceChildren(new Option('Vyberte dokument…',''));for(const doc of options)select.append(new Option(doc.name,String(doc.id)));select.value=id;}fillDocuments();label.append(select);panel.append(label);
     select.onchange=()=>{if(!select.value)return;item.target=viewer(select.value);item.label=select.selectedOptions[0].textContent;onChange();};
@@ -37,11 +37,11 @@
     const assign=result=>{remember(result);item.target=viewer(result.id);item.label=result.name;onChange();};
     root.EduvizeDocumentUpload.bind({form,file,category,button,progress,bar,message,getToken:token,endpoint:base+'/api/admin/documents',scope:'kiosk',onSuccess:assign});
     load.onclick=async()=>{
-      if(load.disabled)return;load.disabled=true;select.disabled=true;category.disabled=true;load.textContent='Načítám…';panel.setAttribute('aria-busy','true');loadStatus.textContent='Načítám dokumenty a kategorie z OneDrive…';
+      if(load.disabled)return;load.disabled=true;select.disabled=true;category.disabled=true;load.textContent='Načítám…';panel.setAttribute('aria-busy','true');loadStatus.textContent='Načítám dokumenty a kategorie z Eduvize…';
       try{
         await refresh();
         loadStatus.textContent='Načteno '+Math.max(0,select.children.length-1)+' dokumentů. Vyberte dokument, nebo nahrajte nový soubor.';
-      }catch(error){loadStatus.textContent='Načtení se nezdařilo: '+error.message+' Připojení OneDrive obnovte na rozcestníku Eduvize.';}
+      }catch(error){loadStatus.textContent='Načtení se nezdařilo: '+error.message+' Přihlášení ověřte na rozcestníku Eduvize.';}
       finally{load.disabled=false;select.disabled=false;category.disabled=false;load.textContent='Načíst dokumenty a kategorie';panel.setAttribute('aria-busy','false');}
     };
   }

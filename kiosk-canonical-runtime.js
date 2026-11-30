@@ -1,0 +1,236 @@
+/* SDK-verified canonical parent lifecycle; no administrator data, legacy publication or controller. */
+(function(root){'use strict';
+const policies={'menu':'/jidelnicek/published.html','weather':'/pocasi/published','transport':'/eduvize-jizdni-rady/published.html','holidays':'/eduvize-svatky/published.html','wisdom':'/eduvize-moudrost-dne/published.html','documents':'/eduvize-dokumenty/published.html','news':'/aktuality/published','school-systems':'/skolni-systemy/published.html','day-progress':'/prubeh-dne/','school-calendar':'/eduvize-skolni-kalendar/published.html','gallery':'/eduvize-styly/fotogalerie/published.html'};
+let current=null,client=null,host=null,runtime=null,stopped=false,epoch=0,activeChild=null,previewChild=null;
+let remoteControls=[];
+function previewOutputId(frame){
+ if(new URLSearchParams(location.search).get('preview')!=='1')return null;
+ try{
+  const url=new URL(frame.src);
+  if(url.origin!==location.origin||url.hash)return null;
+  const short=/^\/o\/([a-f0-9]{32})$/.exec(url.pathname);
+  if(short&&!url.search)return short[1];
+  const id=url.searchParams.get('edu-output');
+  return previewChild&&id===previewChild.id&&url.searchParams.size===1&&url.pathname===policy(previewChild.appId).path?id:null;
+ }catch{return null;}
+}
+function fitActiveChild(){
+ const frame=document.getElementById('contentFrame');
+ if(!frame)return;
+ for(const name of ['width','height','transform','transformOrigin','alignSelf','justifySelf','maxWidth','maxHeight'])frame.style[name]='';
+ const presentation=activeChild?.presentation||(previewChild?.id===previewOutputId(frame)?previewChild.presentation:null);
+ if(!presentation||frame.classList.contains('hidden'))return;
+ // The application renders at the actual content viewport. Scaling its 4K
+ // publication rectangle leaves unused space below a menu's narrower column.
+ frame.style.minWidth='0';
+ frame.style.minHeight='0';
+ frame.style.width='100%';
+ frame.style.height='100%';
+ try{frame.contentWindow?.dispatchEvent(new Event('resize'));}catch{}
+}
+function scheduleChildFit(){root.requestAnimationFrame(fitActiveChild);}
+async function preparePreview(url){
+ if(new URLSearchParams(location.search).get('preview')!=='1')return;
+ const target=new URL(url,location.href),match=target.origin===location.origin&&/^\/o\/([a-f0-9]{32})$/.exec(target.pathname);
+ const id=match&&!target.search&&!target.hash?match[1]:target.origin===location.origin&&!target.hash&&target.searchParams.size===1?target.searchParams.get('edu-output'):null;
+ if(!/^[a-f0-9]{32}$/.test(id||''))return;
+ const snapshot=await root.EduvizeOutputClient.create({origin:location.origin}).getPublicOutput(id);
+ if(snapshot?.id!==id||snapshot.presentation?.mode!=='kiosk'||snapshot.presentation.geometry?.registryId!=='kiosk-viewport'||snapshot.presentation.geometry.registryVersion!==1||!(snapshot.presentation.geometry.width>=240)||!(snapshot.presentation.geometry.height>=240))throw Error('Neplatný formát náhledu aplikace.');
+ const renderer=new URL(policy(snapshot.appId).path,location.origin);renderer.searchParams.set('edu-output',id);
+ if(!match&&target.href!==renderer.href)throw Error('Neplatný odkaz náhledu aplikace.');
+ previewChild={id,appId:snapshot.appId,presentation:snapshot.presentation};
+ scheduleChildFit();
+ const frame=document.getElementById('contentFrame');
+ frame?.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms');
+ frame?.setAttribute('allow','autoplay; fullscreen');
+ if(frame?.src===renderer.href)root.requestAnimationFrame(()=>{
+  fitActiveChild();
+  try{frame.contentWindow?.dispatchEvent(new Event('resize'));}catch{}
+ });
+ return renderer;
+}
+root.addEventListener('resize',scheduleChildFit);
+document.getElementById('contentFrame')?.addEventListener('load',scheduleChildFit);
+const wrapElement=document.querySelector('.wrap');if(wrapElement)new ResizeObserver(scheduleChildFit).observe(wrapElement);
+function policy(app){if(!policies[app])throw Error('Neznámá vložená aplikace.');return {path:policies[app],policyId:'registry-'+app+'-standalone-v1'};}
+function project(snapshot){return root.EduvizeKioskNativePublication.create(snapshot,{origin:location.origin,canonicalSlot:root.EduvizeOutputActions.canonicalSlot});}
+function paint(value,message){
+ document.documentElement.dataset.kioskPublicationState=value;
+ let note=document.getElementById('kiosk-publication-error');
+ if(value==='error'){if(!note){note=document.createElement('p');note.id='kiosk-publication-error';note.setAttribute('role','alert');document.body.append(note);}note.textContent=message||'Výstup se nyní nepodařilo načíst. Načítání se zopakuje.';}else note?.remove();
+}
+function pendingError(error){if(!stopped&&document.documentElement.dataset.kioskPublicationState!=='ready')paint('error');host?.error?.(error);}
+function clear(){if(stopped)return;stopped=true;epoch++;root.dispatchEvent(new Event('eduvize-kiosk-remote-stop'));host?.clear();paint('unavailable');}
+function childUnavailable(){
+ if(stopped)return;
+ activeChild=null;
+ fitActiveChild();
+ if(!document.body.classList.contains('menu-layout')){document.getElementById('home')?.click();return;}
+ const frame=document.getElementById('contentFrame');if(!frame)return;
+ frame.setAttribute('sandbox','');frame.setAttribute('allow','');
+ frame.src='data:text/html;charset=utf-8,'+encodeURIComponent('<!doctype html><html lang="cs"><meta charset="utf-8"><style>html,body{height:100%;margin:0}body{display:grid;place-items:center;background:#fff;color:#20384a;font:600 1.3rem system-ui,sans-serif;text-align:center;padding:2rem;box-sizing:border-box}</style><p>Výstup aplikace není momentálně dostupný. Zkuste tlačítko znovu.</p></html>');
+ frame.classList.remove('hidden');document.body.classList.add('frame-open');
+}
+async function load(id){
+ if(!(/^[a-f0-9]{32}$/).test(id||''))throw Error('Neplatný výstup kiosku.');
+ client=root.EduvizeOutputClient.create({origin:location.origin});const snapshot=await client.getPublicOutput(id);current={snapshot,projection:project(snapshot)};
+ const p=snapshot.presentation;root.EduvizeOutputModes=Object.freeze({...root.EduvizeOutputModes,mode:()=>p.mode,isKiosk:()=>p.mode==='kiosk',interaction:()=>p.interaction,isInteractive:()=>p.interaction==='interactive'});
+ document.body.classList.toggle('segment-mode',p.mode==='nsp');return structuredClone(current.projection.config);
+}
+async function wrap(id){
+ const params=new URLSearchParams(location.search);if(params.has('edu-kiosk-viewport')){if(params.get('edu-kiosk-viewport')!=='1')throw Error('Neplatný vnitřní viewport.');return false;}
+ const loading=document.createElement('div');loading.id='kiosk-loading';loading.setAttribute('role','status');loading.textContent='Načítám kiosek…';document.body.append(loading);
+ const frame=document.createElement('iframe');frame.title='Publikovaný kiosek';frame.allow='fullscreen';frame.allowFullscreen=true;
+ const url=new URL(location.href);url.searchParams.set('edu-kiosk-viewport','1');
+ // Start the inner navigation while the outer publication check is pending.
+ // It stays hidden until the independently verified parent geometry is known;
+ // an invalid or revoked parent cannot expose speculative content.
+ frame.style.cssText='position:fixed;left:0;top:0;border:0;display:block;transform-origin:top left;max-width:none;width:3840px;height:2160px;visibility:hidden;';
+ const main=document.querySelector('main'),previous=[...main.childNodes];main.replaceChildren(frame);frame.contentWindow.location.replace(url.href);
+ try{await load(id);}catch(error){loading.remove();main.replaceChildren(...previous);throw error;}
+ const p=current.snapshot.presentation;if(p.mode==='web'){loading.remove();main.replaceChildren(...previous);return false;}
+ const g=p.geometry;let width,height;if(p.mode==='nsp'){const rect=root.EduvizeNSPLayouts.layouts[g.orientation]?.[g.layoutId]?.[g.segmentId-1];if(!rect)throw Error('Neplatná geometrie kiosku.');[width,height]=rect;}else{width=g.width;height=g.height;}
+ frame.style.width=width+'px';frame.style.height=height+'px';document.body.style.overflow='hidden';const fit=()=>{frame.style.transform='scale('+Math.min(innerWidth/width,innerHeight/height)+')';};fit();root.addEventListener('resize',fit);
+ const config=current.projection.config;
+ const home=config.pages?.find(page=>page.id==='home');
+ const waitForInitialContent=config.menuLayout!==false&&home?.buttons?.some(button=>button.type==='app'&&button.target===config.defaultApp);
+ const started=performance.now();const reveal=()=>{
+  if(stopped||!frame.isConnected){loading.remove();return;}
+  try{const inner=frame.contentDocument,publicationState=inner?.documentElement?.dataset.kioskPublicationState;
+   const content=inner?.getElementById('contentFrame');
+   const initialContentReady=!waitForInitialContent||inner?.body?.classList.contains('frame-open')&&!inner.body.classList.contains('frame-loading')&&content&&!content.classList.contains('hidden')&&content.style.opacity==='1';
+   if(['error','unavailable'].includes(publicationState)||publicationState==='ready'&&initialContentReady){
+   root.requestAnimationFrame(()=>{if(stopped||!frame.isConnected)return;frame.style.visibility='visible';loading.remove();});return;
+  }}catch{}
+  if(performance.now()-started>15000){loading.textContent='Kiosek se zatím nepodařilo načíst. Obnovte stránku.';setTimeout(reveal,250);}
+  else root.requestAnimationFrame(reveal);
+ };root.requestAnimationFrame(reveal);
+ let revision=current.snapshot.publishedRevision;
+ const watch=root.EduvizeOutputRuntime.start({appId:'kiosk',outputId:id,render(snapshot){if(snapshot.publishedRevision!==revision){revision=snapshot.publishedRevision;frame.contentWindow.location.replace(url.href);}},clear(){stopped=true;frame.src='about:blank';main.replaceChildren(Object.assign(document.createElement('p'),{textContent:'Výstup není dostupný.'}));paint('unavailable');},onReady(){if(!stopped)paint('ready');},onError:pendingError});
+ root.addEventListener('pagehide',()=>{watch.stop();root.removeEventListener('resize',fit);},{once:true});return true;
+}
+async function resolveLink(value){
+ if(stopped||!current)throw Error('Výstup není dostupný.');
+ const links=current.snapshot.payload.pages.flatMap(p=>p.content?.sections||[]).map(s=>s.linkAction).filter(Boolean);
+ const action=links.find(a=>a.type==='external'&&a.url===value);if(!action)throw Error('Odkaz není součástí publikovaného obsahu.');
+ activeChild=null;
+ scheduleChildFit();
+ const frame=document.getElementById('contentFrame');frame.setAttribute('sandbox','allow-scripts allow-forms');frame.setAttribute('allow','');return new URL(action.url);
+}
+function childOwnsFormat(url){
+ if(activeChild)return activeChild.url===url;
+ const frame=document.getElementById('contentFrame');
+ return !!frame&&(frame.dataset.currentUrl||frame.src)===url&&previewChild?.id===previewOutputId(frame);
+}
+function embeddedPresentationFor(child){
+ const frame=document.getElementById('contentFrame');
+ if(stopped||!frame||frame.contentWindow!==child)return null;
+ let published;
+ if(activeChild){if((frame.dataset.currentUrl||frame.src)!==activeChild.url)return null;published=activeChild.presentation;}
+ else {
+  // Administrator preview uses a verified /o/{id} redirect in this same frame.
+  const id=previewOutputId(frame);
+  if(!id||new URL(child.location.href).searchParams.get('edu-output')!==id)return null;
+  if(previewChild?.id===id)published=previewChild.presentation;
+ }
+ const width=frame.clientWidth,height=frame.clientHeight;
+ if(width<240||height<240)return null;
+ const orientation=width<height?'portrait':'landscape';
+ return {mode:'kiosk',interaction:published?.interaction||'interactive',kioskLayout:document.body.classList.contains('menu-layout')?'menu':'tiles',geometry:{registryId:'kiosk-viewport',registryVersion:1,orientation,width,height}};
+}
+async function resolve(item){
+ if(stopped||!current)throw Error('Výstup není dostupný.');const ticket=epoch,s=current.snapshot;
+ const button=s.payload.pages.flatMap(p=>p.buttons).find(b=>b.id===item.id);
+ if(!button)throw Error('Akce není součástí publikovaného kiosku.');
+ let url,childPresentation=null,sandbox='allow-scripts allow-same-origin allow-forms',allow='autoplay; fullscreen';
+ if(button.type==='child-output'){
+  const [d,child]=await Promise.all([client.getPublicChildDescriptor({parentOutputId:s.id,refId:button.refId,appId:button.appId,parentPublishedRevision:s.publishedRevision,policy:policy(button.appId)}),client.getPublicOutput(button.refId)]);
+  if(child.id!==button.refId||child.appId!==button.appId||child.publishedRevision!==d.publishedRevision||child.presentation?.mode!=='kiosk'||child.presentation.geometry?.registryId!=='kiosk-viewport'||child.presentation.geometry.registryVersion!==1||!(child.presentation.geometry.width>=240)||!(child.presentation.geometry.height>=240))throw Error('Neplatný formát vložené aplikace.');
+  childPresentation=child.presentation;
+  url=new URL(d.renderer.url,location.origin);
+ }else if(button.type==='external'){url=new URL(button.url);sandbox='allow-scripts allow-forms';allow='';}
+ else if(button.type==='media'){const m=s.media.find(m=>m.id===button.mediaId);if(!m||m.url!=='/api/public/v1/outputs/'+s.id+'/media/'+m.id)throw Error('Médium není součástí výstupu.');url=new URL(m.url,location.origin);sandbox='';allow='';}
+ else throw Error('Neplatná cílová akce.');
+ if(ticket!==epoch||stopped)throw Error('Publikace se změnila.');
+ activeChild=button.type==='child-output'?{button,url:url.href,presentation:childPresentation}:null;
+ const frame=document.getElementById('contentFrame');frame.setAttribute('sandbox',sandbox);frame.setAttribute('allow',allow);scheduleChildFit();return url;
+}
+async function verifyActiveChild(){
+ const active=activeChild,ticket=epoch;if(stopped||!active||document.getElementById('contentFrame').src!==active.url)return;
+ try{const s=current.snapshot;await client.getPublicChildDescriptor({parentOutputId:s.id,refId:active.button.refId,appId:active.button.appId,parentPublishedRevision:s.publishedRevision,policy:policy(active.button.appId)});}catch(error){if(ticket===epoch&&!stopped&&activeChild===active&&[404,410].includes(error?.status))childUnavailable();}
+}
+function childControlItems(doc,appId){
+ remoteControls=[];
+ const seen=new Set();
+ for(const element of doc.querySelectorAll('button,[role="button"]')){
+  if(remoteControls.length>=80)break;
+  if(element.disabled||element.getAttribute('aria-disabled')==='true'||element.closest('[hidden],[aria-hidden="true"],.hidden'))continue;
+  const style=doc.defaultView.getComputedStyle(element);
+  if(style.display==='none'||style.visibility==='hidden'||!element.getClientRects().length)continue;
+  const semantic=element.querySelector('.doc-title,.tile-title,strong,h3');
+  const page=appId==='documents'&&element.matches('.pdf-page[role="button"]')?Number(element.dataset.page)+1:null;
+  const label=(Number.isInteger(page)&&page>0?'Zvětšit stránku '+page:element.getAttribute('aria-label')||element.getAttribute('title')||semantic?.textContent||element.textContent||'').trim().replace(/\s+/g,' ').slice(0,100);
+  if(!label||seen.has(element))continue;
+  seen.add(element);remoteControls.push({element,label});
+ }
+ return remoteControls.map((entry,index)=>({id:'control:'+index,label:entry.label,active:entry.element.getAttribute('aria-pressed')==='true'}));
+}
+function childDetail(doc,appId){
+ if(appId==='documents'&&doc.querySelector('.viewer .pdf-page')){
+  const zoom=doc.querySelector('.edu-document-zoom')?.textContent?.trim();
+  if(zoom)return ('Měřítko '+zoom).slice(0,100);
+ }
+ return '';
+}
+function previewRemoteSnapshot(){
+ remoteControls=[];
+ const frame=document.getElementById('contentFrame'),id=frame&&previewOutputId(frame);
+ if(!id||previewChild?.id!==id||frame.classList.contains('hidden'))return null;
+ try{
+  const doc=frame.contentDocument,url=doc?.location&&new URL(doc.location.href);
+  if(url?.origin!==location.origin||url.pathname!==policy(previewChild.appId).path||url.searchParams.get('edu-output')!==id||doc.readyState==='loading')return {activeRefId:id,items:[],detail:'Načítám otevřenou stránku…'};
+  return {activeRefId:id,items:childControlItems(doc,previewChild.appId),detail:childDetail(doc,previewChild.appId)};
+ }catch{return {activeRefId:id,items:[],detail:'Načítám otevřenou stránku…'};}
+}
+function activatePreviewControl(id){
+ const match=/^control:(\d{1,2})$/.exec(id),snapshot=match&&previewRemoteSnapshot(),entry=match&&remoteControls[Number(match[1])];
+ if(snapshot&&entry&&snapshot.items.some(item=>item.id===id&&item.label===entry.label))entry.element.click();
+}
+function visiblePublishedMenuItems(limit=80){
+ const buttons=[...document.querySelectorAll('#tiles button.tile')].filter(b=>!b.disabled).slice(0,limit);
+ return current.projection.remoteItems(buttons.map(b=>({id:b.dataset.publicationButtonId,label:(current.snapshot.payload.pages.flatMap(p=>p.buttons).find(x=>x.id===b.dataset.publicationButtonId)?.label||({'menu-next':'Další','menu-previous':'Zpět'})[b.dataset.publicationButtonId]||'').trim().slice(0,100),active:b.classList.contains('active')})));
+}
+function remoteSnapshot(){
+ if(stopped||!current)throw Error('Výstup není dostupný.');
+ const frame=document.getElementById('contentFrame');
+ const open=!!frame&&!frame.classList.contains('hidden')&&document.body.classList.contains('frame-open');
+ const child=open&&activeChild&&(frame.dataset.currentUrl||frame.src)===activeChild.url?activeChild:null;
+ const navigation=[{id:'home',label:'Domů',active:!open}];
+ if(open)navigation.push({id:'back',label:'Zpět',active:false});
+ remoteControls=[];
+ if(child){
+  let detail='Načítám otevřenou stránku…';
+  try{
+   const doc=frame.contentDocument;
+   const childUrl=doc?.location&&new URL(doc.location.href),publishedUrl=new URL(child.url);
+   if(childUrl?.origin===location.origin&&childUrl.pathname===publishedUrl.pathname&&childUrl.searchParams.get('edu-output')===child.button.refId&&doc.readyState!=='loading'){
+    childControlItems(doc,child.button.appId);
+    detail=childDetail(doc,child.button.appId);
+   }
+  }catch{} // External pages expose only Kiosk navigation.
+  const controls=remoteControls.map((entry,index)=>({id:'control:'+index,label:entry.label,active:entry.element.getAttribute('aria-pressed')==='true'}));
+  const menu=document.body.classList.contains('menu-layout')?visiblePublishedMenuItems(Math.max(0,100-navigation.length-controls.length)):[];
+  const items=navigation.concat(menu,controls);
+  return {title:((current.snapshot.payload.title||'Kiosek')+' · '+child.button.label).slice(0,100),detail,activeRefId:child.button.refId,items};
+ }
+ const menu=(!open||document.body.classList.contains('menu-layout'))?visiblePublishedMenuItems(80):[];
+ return {title:current.snapshot.payload.title||'Kiosek',items:navigation.concat(menu)};
+}
+function activate(id){if(stopped)return;if(id==='home'){host.activity();document.getElementById('home').click();return;}if(id==='back'){host.activity();document.getElementById('back').click();return;}const match=/^control:(\d{1,2})$/.exec(id);if(match){const snapshot=remoteSnapshot(),entry=remoteControls[Number(match[1])];if(snapshot.activeRefId&&entry&&snapshot.items.some(item=>item.id===id&&item.label===entry.label)){host.activity();entry.element.click();}return;}const b=[...document.querySelectorAll('#tiles button.tile')].find(b=>!b.disabled&&b.dataset.publicationButtonId===id);if(b){host.activity();b.click();}}
+function attach(native){
+ if(host||!current)throw Error('Neplatná inicializace přehrávače.');host=native;
+ runtime=root.EduvizeOutputRuntime.start({appId:'kiosk',outputId:current.snapshot.id,render(snapshot){if(stopped)return;if(snapshot.publishedRevision!==current.snapshot.publishedRevision){activeChild=null;epoch++;root.dispatchEvent(new Event('eduvize-kiosk-remote-stop'));}current={snapshot,projection:project(snapshot)};native.apply(structuredClone(current.projection.config));},clear,onReady(){if(stopped)return;paint('ready');void verifyActiveChild();},onError:pendingError});
+ root.addEventListener('pagehide',()=>{runtime.stop();clear();},{once:true});
+}
+root.EduvizeKioskCanonicalRuntime=Object.freeze({load,wrap,resolve,resolveLink,attach,activate,remoteSnapshot,previewRemoteSnapshot,activatePreviewControl,unavailable:childUnavailable,childOwnsFormat,embeddedPresentationFor,preparePreview,identity:()=>!stopped&&current?.projection.identity});
+})(window);

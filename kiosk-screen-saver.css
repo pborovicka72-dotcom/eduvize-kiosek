@@ -1,0 +1,9 @@
+#kioskScreenSaver{position:fixed;inset:0;z-index:20;overflow:hidden;background:#071728;color:#fff;touch-action:manipulation}
+#kioskScreenSaver[hidden]{display:none}
+#kioskScreenSaver>img,#kioskScreenSaver>video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#kioskScreenSaver>img[hidden],#kioskScreenSaver>video[hidden]{display:none}
+#kioskScreenSaver .kiosk-screen-saver__prompt,.screen-saver-preview__canvas .kiosk-screen-saver__prompt{position:absolute;z-index:1;left:50%;bottom:clamp(44px,7vh,120px);transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:.45em;box-sizing:border-box;width:18%;max-width:90%;margin:0;padding:.35em .65em;border:1.5px solid rgba(0,184,148,.82);border-radius:999px;background:linear-gradient(125deg,rgba(7,49,79,.94),rgba(5,37,57,.94));box-shadow:0 10px 28px rgba(0,13,29,.3),0 0 0 3px rgba(0,184,148,.1);color:#fff;font:650 clamp(13px,1.3vw,30px)/1.2 system-ui,sans-serif;letter-spacing:.01em;text-align:center;pointer-events:none}
+#kioskScreenSaver .kiosk-screen-saver__prompt::before,.screen-saver-preview__canvas .kiosk-screen-saver__prompt::before{content:'';display:block;flex:none;width:.42em;height:.42em;border:3px solid #00b894;border-radius:50%;box-shadow:0 0 0 .16em rgba(0,184,148,.2)}
+#kioskScreenSaver .kiosk-screen-saver__prompt[hidden],.screen-saver-preview__canvas .kiosk-screen-saver__prompt[hidden]{display:none}
+@media(orientation:portrait){#kioskScreenSaver .kiosk-screen-saver__prompt{width:29%;font-size:clamp(13px,2vw,26px)}}
+body:has(#kioskScreenSaver:not([hidden])) #statusPanel:not([hidden]){position:relative;z-index:30}

@@ -17,7 +17,7 @@
   const custom=make('label','Adresa vlastního zdroje (web nebo RSS)');custom.className='edu-admin__field';const input=make('input');input.type='url';input.placeholder='https://www.skola.cz/aktuality';input.value=selected.url;input.setAttribute('aria-label','Adresa vlastního zdroje');custom.append(input);host.append(custom);custom.hidden=!!match;
   select.onchange=()=>{const source=(catalog||[]).find(s=>s.id===select.value);custom.hidden=!!source;if(source){assign(item,source);input.value=source.url;}else assign(item,{...snapshot(item),id:''});changed();};
   input.oninput=()=>{assign(item,{...snapshot(item),id:'',url:input.value.trim()});changed();};
-  const help=make('p',(catalog||[]).length?'Zdroje se spravují v administraci Aktualit a ukládají do stejného profilu. Tlačítko si uchová vybraný zdroj.':'Zdroje přidejte v administraci Aktualit, uložte na OneDrive do stejného profilu a obnovte jejich seznam. Můžete také zadat adresu přímo.');help.className='edu-admin__hint wide';host.append(help);
+  const help=make('p',(catalog||[]).length?'Zdroje se spravují v administraci Aktualit a ukládají do stejného profilu. Tlačítko si uchová vybraný zdroj.':'Zdroje přidejte v administraci Aktualit, uložte do Eduvize ve stejném profilu a obnovte jejich seznam. Můžete také zadat adresu přímo.');help.className='edu-admin__hint wide';host.append(help);
  }
  root.EduvizeKioskNews=Object.freeze({snapshot,assign,sources,applyCatalog,load,editor});
 })(window);

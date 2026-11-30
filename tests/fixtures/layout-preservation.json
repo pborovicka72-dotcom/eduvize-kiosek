@@ -1,0 +1,12 @@
+{
+  "sourceCommit": "05a95613f0026d34cedc",
+  "purpose": "Current TEST layout snapshot; review intentional markup or style changes before updating these hashes.",
+  "files": {
+    "published.css": "4a412ee04b2222e86d2bac71b72d3a422a0ec195",
+    "published.html": "0f00c753b8e46be5d25a0192a5937be46f460ae7"
+  },
+  "markupWithoutScripts": {
+    "config.html": "e196b20b54a7d4875d0f85f6114949a22e8cd2aa7a0b3ab670e3cdb1520740f4",
+    "index.html": "670cee9ce7972d07895a759682b2879d018ee41413378c0535eddad559068575"
+  }
+}

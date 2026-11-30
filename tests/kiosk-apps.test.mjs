@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const root = new URL('../', import.meta.url);
-const context = {window: {}, URL};
+const context = {window: {addEventListener(){},location:{origin:"https://test.skola.eduvize.cz",search:""}}, location:{origin:"https://test.skola.eduvize.cz",search:""}, URL,URLSearchParams};
 vm.runInNewContext(fs.readFileSync(new URL('kiosk-apps.js', root), 'utf8'), context);
 const apps = context.window.EduvizeKioskApps;
 for (const [app, target] of Object.entries(apps.urls)) {
@@ -58,9 +58,9 @@ const previousImage={type:'app',target:'documents',appUrl:'https://eduvize-dokum
 apps.normalize({pages:[{buttons:[previousImage]}]});assert.equal(previousImage.type,'document');assert.equal(apps.resolve(previousImage).searchParams.get('document'),'picture');
 
 const documents=apps.resolve({type:'app',target:'documents'});
-assert.equal(documents.hostname,'eduvize-dokumenty-api.onrender.com');assert.equal(documents.pathname,'/display');
+assert.equal(documents.hostname,'test.skola.eduvize.cz');assert.equal(documents.pathname,'/display');
 const legacyDocuments=apps.resolve({type:'url',target:'https://pborovicka72-dotcom.github.io/eduvize-dokumenty/index.html?pdf_columns=2'});
-assert.equal(legacyDocuments.hostname,'eduvize-dokumenty-api.onrender.com');assert.equal(legacyDocuments.searchParams.get('pdf_columns'),'2');
+assert.equal(legacyDocuments.hostname,'test.skola.eduvize.cz');assert.equal(legacyDocuments.searchParams.get('pdf_columns'),'2');
 
 /* Restoring a preview must refresh its application version without losing settings. */
 for (const [app, target] of Object.entries(apps.urls)) {
@@ -75,7 +75,7 @@ for (const [app, target] of Object.entries(apps.urls)) {
 }
 const externalFrame='https://example.org/?viewMode=web&zoom=80';
 assert.equal(apps.refreshUrl(externalFrame).href,externalFrame);
-const restoredImage=apps.refreshUrl('https://pborovicka72-dotcom.github.io/eduvize-styly/design-system/image-viewer.html?src=https%3A%2F%2Fexample.org%2Fimage.png&v=old');
+const restoredImage=apps.refreshUrl('https://test.skola.eduvize.cz/eduvize-styly/design-system/image-viewer.html?src=https%3A%2F%2Fexample.org%2Fimage.png&v=old');
 assert.equal(restoredImage.searchParams.get('v'),apps.version);
 assert.equal(restoredImage.searchParams.get('src'),'https://example.org/image.png');
 

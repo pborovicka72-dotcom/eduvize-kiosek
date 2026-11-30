@@ -1,0 +1,22 @@
+.screen-saver-variants{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.screen-saver-variant{display:grid;align-content:start;gap:14px;min-width:0;margin:0;padding:20px;border:1px solid var(--ev-border,#b8d5df);border-radius:16px;background:var(--ev-secondary,#eaf5f8)}
+.screen-saver-variant h3{margin:0;color:var(--ev-text,#17394b)}
+.screen-saver-variant>label{display:grid;gap:6px}
+.screen-saver-variant select{min-width:0;width:100%}
+.screen-saver-variant__actions{display:flex;flex-wrap:wrap;gap:8px}
+.screen-saver-variant__actions .edu-admin__button{min-height:42px}
+.screen-saver-variant__actions .edu-admin__button:last-child{color:#9a2d3f}
+.screen-saver-variant form{display:grid;gap:12px;margin:0}
+.screen-saver-variant form .edu-admin__field-grid{grid-template-columns:minmax(0,1fr)}
+@media(max-width:900px){.screen-saver-variants{grid-template-columns:1fr}}
+#screenSaverPreviewDialog{border:1px solid #afcad4;border-radius:16px;padding:16px;background:#e9f4f8;color:#14344b;max-width:96vw;max-height:94vh}
+#screenSaverPreviewDialog::backdrop{background:rgba(4,20,35,.78)}
+.screen-saver-preview__heading{font-weight:700;font-size:clamp(18px,2vw,28px);margin:0 0 12px}
+.screen-saver-preview__canvas{position:relative;container-type:inline-size;width:min(88vw,calc(74vh * 16 / 9),1280px);aspect-ratio:16/9;background:#071728;overflow:hidden;border-radius:10px}
+.screen-saver-preview__canvas.is-portrait{width:min(82vw,calc(74vh * 9 / 16),520px);aspect-ratio:9/16;margin-inline:auto}
+.screen-saver-preview__canvas img,.screen-saver-preview__canvas video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.screen-saver-preview__canvas [hidden]{display:none!important}
+.screen-saver-preview__canvas .kiosk-screen-saver__prompt{bottom:5%;width:18%;font-size:clamp(8px,1.3cqw,22px);padding:.35em .55em;max-width:90%}
+.screen-saver-preview__canvas.is-portrait .kiosk-screen-saver__prompt{width:29%;font-size:clamp(8px,1.8cqw,18px)}
+.screen-saver-preview__canvas #screenSaverPreviewError{position:absolute;inset:auto 10% 45%;color:white;text-align:center}
+.screen-saver-preview__actions{display:flex;justify-content:flex-end;gap:10px;padding-top:12px}

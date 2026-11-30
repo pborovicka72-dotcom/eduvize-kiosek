@@ -5,7 +5,7 @@ const source=fs.readFileSync(new URL('../remote.js',import.meta.url),'utf8');
 const snapshot={title:'Školní kiosek',revision:'r1',items:[{id:'home',label:'Domů',active:true}]};
 async function fixture(hash='',expire=false){
  const nodes=new Map(),events={},timers=[],requests=[];
- const element=()=>({hidden:false,value:'',disabled:false,textContent:'',children:[],append(n){this.children.push(n);},replaceChildren(){this.children=[];},setAttribute(){},querySelectorAll(){return this.children;},getTracks(){return [];}});
+ const element=()=>({hidden:false,value:'',disabled:false,textContent:'',dataset:{},classList:{toggle(){},add(){},remove(){}},children:[],append(n){this.children.push(n);},replaceChildren(){this.children=[];},setAttribute(){},addEventListener(){},querySelector(){return this.children[0]||element();},querySelectorAll(){return this.children;},getTracks(){return [];}});
  const get=id=>{if(!nodes.has(id))nodes.set(id,element());return nodes.get(id);};
  const window={addEventListener(n,fn){events[n]=fn;},EduvizeRemote:{async request(path,token,body){
   requests.push({path,token,body});
@@ -22,7 +22,7 @@ const empty=await fixture();assert.equal(empty.get('pairing').hidden,false);
 empty.get('pairCode').value='1234 5678';empty.get('pairForm').onsubmit({preventDefault(){}});
 await new Promise(r=>setTimeout(r,0));
 assert.equal(empty.requests[0].path,'/join-code');assert.equal(empty.requests[0].body.code,'12345678');
-assert.equal(empty.get('pairing').hidden,true);assert.equal(empty.get('leave').hidden,false);
+assert.equal(empty.get('pairing').hidden,true,empty.get('status').textContent);assert.equal(empty.get('leave').hidden,false);
 await empty.get('leave').onclick();assert.equal(empty.get('pairing').hidden,false);
 empty.get('pairCode').value='8765 4321';empty.get('pairForm').onsubmit({preventDefault(){}});
 await new Promise(r=>setTimeout(r,0));assert.equal(empty.get('pairing').hidden,true);

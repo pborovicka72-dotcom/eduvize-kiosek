@@ -19,6 +19,7 @@ async function compile(saved,presentation,{origin,context,client,resolveExternal
  const c=structuredClone(saved.data),scope=context(),unchanged=()=>{const now=context();if(now.schoolId!==scope.schoolId||now.profileId!==scope.profileId)reject('Školní profil se změnil.');};
  const saver=c.screenSaver||{},saverMode=['image','video'].includes(saver.mode)?saver.mode:'off';
  const payload={title:c.title||'Kiosek',subtitle:c.subtitle||'',startPage:'home',menuLayout:c.menuLayout!==false,menuPosition:c.menuPosition||'left',tileCount:c.tileCount,idleSeconds:c.idleSeconds??60,keyboardMode:c.keyboardMode||'auto',defaultApp:c.defaultApp||'',showLogo:c.showLogo??c.showInfoPanel===true,school:{},remote:c.remoteControl===false?null:{mode:'publication-pair-v1'},screenSaver:{mode:saverMode,idleSeconds:saverMode==='off'?0:Number(saver.idleSeconds),prompt:String(saver.prompt||'')},pages:[]};
+ const galleryPages=[];let galleryPageId=null;
  if(saverMode!=='off'){
   if(!Number.isInteger(payload.screenSaver.idleSeconds)||payload.screenSaver.idleSeconds<5||payload.screenSaver.idleSeconds>86400)reject('Vyberte čas spořiče od 5 sekund do 24 hodin.');
   if(!saver.landscapeDocumentId||!saver.portraitDocumentId)reject('Vyberte soubor spořiče na šířku i na výšku.');
@@ -41,11 +42,29 @@ async function compile(saved,presentation,{origin,context,client,resolveExternal
    const common={id:'p'+pi+'-b'+bi,label:b.label,icon:typeof b.icon==='string'?b.icon:''};
    if(b.type==='page'){p.buttons.push({...common,type:'page',pageId:b.target});continue;}
    if(b.type==='app'){
-    const u=new URL(b.appUrl||'',origin),m=u.origin===origin&&!u.search&&!u.hash&&u.pathname.match(/^\/o\/([a-f0-9]{32})$/);
-    if(!m)reject('Vyberte publikovaný výstup aplikace '+b.target+'.');
+    if(b.target==='gallery'){
+     if(galleryPageId){p.buttons.push({...common,icon:'gallery',type:'page',pageId:galleryPageId});continue;}
+     const result=await root.EduvizeKioskApps.galleryOutputs();result.check();unchanged();
+     if(!result.items.length)reject('Fotogalerie nemá žádné zveřejněné album v tomto profilu. Zveřejněte alespoň jedno album v aplikaci Fotogalerie.');
+     let pageId='gallery-p'+pi+'-b'+bi;
+     while(c.pages.some(page=>page.id===pageId)||galleryPages.some(page=>page.id===pageId))pageId+='-x';
+     const albumPage={id:pageId,title:b.label||'Fotogalerie',subtitle:'Vyberte album',buttons:[]};
+     for(const [index,selected] of result.items.entries()){
+      const record=await client.getOutput(selected.id);unchanged();
+      if(record.id!==selected.id||record.appId!=='gallery'||record.profileId!==scope.profileId||record.state!=='published'||record.archived===true)reject('Album nepatří aktuálnímu školnímu profilu.');
+      const pub=await client.getPublicOutput(record.id);unchanged();
+      if(pub.id!==record.id||pub.appId!=='gallery'||pub.publishedRevision!==record.publishedRevision||pub.presentation?.mode!=='kiosk'||pub.payload?.albumId!==selected.sourceKey)reject('Zveřejněné album ve formátu Kiosek se změnilo.');
+      albumPage.buttons.push({id:common.id+'-album-'+index,label:selected.sourceLabel||'Album',icon:'gallery',type:'child-output',childOutputId:record.id,appId:'gallery'});
+     }
+     galleryPageId=pageId;galleryPages.push(albumPage);
+     p.buttons.push({...common,icon:'gallery',type:'page',pageId});continue;
+    }
+    const selected=await root.EduvizeKioskApps.resolveOutput(b);unchanged();
+    const u=new URL(selected.url,origin),m=u.origin===origin&&!u.search&&!u.hash&&u.pathname.match(/^\/o\/([a-f0-9]{32})$/);
+    if(!m)reject('Zdroj aplikace '+b.target+' není dostupný.');
     const record=await client.getOutput(m[1]);unchanged();
     if(record.id!==m[1]||record.appId!==b.target||record.profileId!==scope.profileId||record.state!=='published'||record.archived===true)reject('Výstup nepatří aktuální aplikaci a profilu.');
-    const pub=await client.getPublicOutput(m[1]);unchanged();if(pub.id!==record.id||pub.appId!==record.appId||pub.publishedRevision!==record.publishedRevision)reject('Výstup aplikace se změnil.');
+    const pub=await client.getPublicOutput(m[1]);unchanged();if(pub.id!==record.id||pub.appId!==record.appId||pub.publishedRevision!==record.publishedRevision||pub.presentation?.mode!=='kiosk')reject('Výstup aplikace ve formátu Kiosek se změnil.');
     p.buttons.push({...common,type:'child-output',childOutputId:record.id,appId:b.target});continue;
    }
    if(b.type==='document'||b.type==='image'){p.buttons.push({...common,type:'media',mediaKind:b.type,source:mediaSource(b.target,origin)});continue;}
@@ -54,6 +73,8 @@ async function compile(saved,presentation,{origin,context,client,resolveExternal
   }
   payload.pages.push(p);
  }
+ if(payload.pages.length+galleryPages.length>100)reject('Kiosek může obsahovat nejvýše 100 podstránek.');
+ payload.pages.push(...galleryPages);
  unchanged();return {schemaVersion:1,payloadVersion:1,presentation:structuredClone(presentation),payload};
 }
 root.EduvizeKioskNativeDraft=Object.freeze({compile,mediaSource});

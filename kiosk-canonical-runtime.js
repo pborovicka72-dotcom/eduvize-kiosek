@@ -6,7 +6,7 @@ let remoteControls=[];
 function previewOutputId(frame){
  if(new URLSearchParams(location.search).get('preview')!=='1')return null;
  try{
-  const url=new URL(frame.src);
+  const url=new URL(frame.dataset.currentUrl||frame.src,location.href);
   if(url.origin!==location.origin||url.hash)return null;
   const short=/^\/o\/([a-f0-9]{32})$/.exec(url.pathname);
   if(short&&!url.search)return short[1];
@@ -65,10 +65,11 @@ function childUnavailable(){
  if(stopped)return;
  activeChild=null;
  fitActiveChild();
- if(!document.body.classList.contains('menu-layout')){document.getElementById('home')?.click();return;}
+ const preview=new URLSearchParams(location.search).get('preview')==='1';
+ if(!preview&&!document.body.classList.contains('menu-layout')){document.getElementById('home')?.click();return;}
  const frame=document.getElementById('contentFrame');if(!frame)return;
  frame.setAttribute('sandbox','');frame.setAttribute('allow','');
- frame.src='data:text/html;charset=utf-8,'+encodeURIComponent('<!doctype html><html lang="cs"><meta charset="utf-8"><style>html,body{height:100%;margin:0}body{display:grid;place-items:center;background:#fff;color:#20384a;font:600 1.3rem system-ui,sans-serif;text-align:center;padding:2rem;box-sizing:border-box}</style><p>Výstup aplikace není momentálně dostupný. Zkuste tlačítko znovu.</p></html>');
+ frame.src='data:text/html;charset=utf-8,'+encodeURIComponent('<!doctype html><html lang="cs"><meta charset="utf-8"><style>html,body{height:100%;margin:0}body{display:grid;place-items:center;background:#fff;color:#20384a;font:600 1.3rem system-ui,sans-serif;text-align:center;padding:2rem;box-sizing:border-box}</style><p>'+(preview?'V aplikaci zatím není publikovaný výstup typu Kiosek. Zvolte v její administraci formát Kiosek a uložte odkaz.':'Výstup aplikace není momentálně dostupný. Zkuste tlačítko znovu.')+'</p></html>');
  frame.classList.remove('hidden');document.body.classList.add('frame-open');
 }
 async function load(id){

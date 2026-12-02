@@ -35,7 +35,8 @@ async function preparePreview(url){
  const id=match&&!target.search&&!target.hash?match[1]:target.origin===location.origin&&!target.hash&&target.searchParams.size===1?target.searchParams.get('edu-output'):null;
  if(!/^[a-f0-9]{32}$/.test(id||''))return;
  const snapshot=await root.EduvizeOutputClient.create({origin:location.origin}).getPublicOutput(id);
- if(snapshot?.id!==id||snapshot.presentation?.mode!=='kiosk'||snapshot.presentation.geometry?.registryId!=='kiosk-viewport'||snapshot.presentation.geometry.registryVersion!==1||!(snapshot.presentation.geometry.width>=240)||!(snapshot.presentation.geometry.height>=240))throw Error('Neplatný formát náhledu aplikace.');
+ if(snapshot?.id!==id||!['web','nsp','kiosk'].includes(snapshot.presentation?.mode))throw Error('Neplatný formát náhledu aplikace.');
+ if(snapshot.presentation.mode==='kiosk'&&(snapshot.presentation.geometry?.registryId!=='kiosk-viewport'||snapshot.presentation.geometry.registryVersion!==1||!(snapshot.presentation.geometry.width>=240)||!(snapshot.presentation.geometry.height>=240)))throw Error('Neplatný formát náhledu aplikace.');
  const renderer=new URL(policy(snapshot.appId).path,location.origin);renderer.searchParams.set('edu-output',id);
  if(!match&&target.href!==renderer.href)throw Error('Neplatný odkaz náhledu aplikace.');
  previewChild={id,appId:snapshot.appId,presentation:snapshot.presentation};
@@ -136,7 +137,7 @@ function embeddedPresentationFor(child){
  const width=frame.clientWidth,height=frame.clientHeight;
  if(width<240||height<240)return null;
  const orientation=width<height?'portrait':'landscape';
- return {mode:'kiosk',interaction:published?.interaction||'interactive',kioskLayout:document.body.classList.contains('menu-layout')?'menu':'tiles',geometry:{registryId:'kiosk-viewport',registryVersion:1,orientation,width,height}};
+ return {mode:'kiosk',interaction:activeChild?.button?.appId==='gallery'?'interactive':published?.interaction||'interactive',kioskLayout:document.body.classList.contains('menu-layout')?'menu':'tiles',geometry:{registryId:'kiosk-viewport',registryVersion:1,orientation,width,height}};
 }
 async function resolve(item){
  if(stopped||!current)throw Error('Výstup není dostupný.');const ticket=epoch,s=current.snapshot;
@@ -145,19 +146,32 @@ async function resolve(item){
  let url,childPresentation=null,sandbox='allow-scripts allow-same-origin allow-forms',allow='autoplay; fullscreen';
  if(button.type==='child-output'){
   const [d,child]=await Promise.all([client.getPublicChildDescriptor({parentOutputId:s.id,refId:button.refId,appId:button.appId,parentPublishedRevision:s.publishedRevision,policy:policy(button.appId)}),client.getPublicOutput(button.refId)]);
-  if(child.id!==button.refId||child.appId!==button.appId||child.publishedRevision!==d.publishedRevision||child.presentation?.mode!=='kiosk'||child.presentation.geometry?.registryId!=='kiosk-viewport'||child.presentation.geometry.registryVersion!==1||!(child.presentation.geometry.width>=240)||!(child.presentation.geometry.height>=240))throw Error('Neplatný formát vložené aplikace.');
+  if(child.id!==button.refId||child.appId!==button.appId||child.publishedRevision!==d.publishedRevision||!['web','nsp','kiosk'].includes(child.presentation?.mode))throw Error('Neplatný formát vložené aplikace.');
+  if(child.presentation.mode==='kiosk'&&(child.presentation.geometry?.registryId!=='kiosk-viewport'||child.presentation.geometry.registryVersion!==1||!(child.presentation.geometry.width>=240)||!(child.presentation.geometry.height>=240)))throw Error('Neplatný formát vložené aplikace.');
   childPresentation=child.presentation;
   url=new URL(d.renderer.url,location.origin);
+ }else if(button.type==='documents-library'){
+  if(!/^[a-f0-9]{32}$/.test(button.publicProfile||''))throw Error('Neplatný školní profil dokumentů.');
+  url=new URL('/display',location.origin);
+  url.searchParams.set('edu-profile',button.publicProfile);
+  url.searchParams.set('viewMode','kiosk');
+  url.searchParams.set('interaction','interactive');
+  url.searchParams.set('output','kiosk');
  }else if(button.type==='external'){url=new URL(button.url);sandbox='allow-scripts allow-forms';allow='';}
  else if(button.type==='media'){const m=s.media.find(m=>m.id===button.mediaId);if(!m||m.url!=='/api/public/v1/outputs/'+s.id+'/media/'+m.id)throw Error('Médium není součástí výstupu.');url=new URL(m.url,location.origin);sandbox='';allow='';}
  else throw Error('Neplatná cílová akce.');
  if(ticket!==epoch||stopped)throw Error('Publikace se změnila.');
- activeChild=button.type==='child-output'?{button,url:url.href,presentation:childPresentation}:null;
+ activeChild=['child-output','documents-library'].includes(button.type)?{button,url:url.href,presentation:childPresentation||{mode:'kiosk',interaction:'interactive'}}:null;
  const frame=document.getElementById('contentFrame');frame.setAttribute('sandbox',sandbox);frame.setAttribute('allow',allow);scheduleChildFit();return url;
 }
 async function verifyActiveChild(){
  const active=activeChild,ticket=epoch;if(stopped||!active||document.getElementById('contentFrame').src!==active.url)return;
- try{const s=current.snapshot;await client.getPublicChildDescriptor({parentOutputId:s.id,refId:active.button.refId,appId:active.button.appId,parentPublishedRevision:s.publishedRevision,policy:policy(active.button.appId)});}catch(error){if(ticket===epoch&&!stopped&&activeChild===active&&[404,410].includes(error?.status))childUnavailable();}
+ try{
+  if(active.button.type==='documents-library'){
+   const response=await fetch('/api/documents?edu-profile='+encodeURIComponent(active.button.publicProfile),{credentials:'same-origin',cache:'no-store'});
+   if(!response.ok||!response.headers.get('content-type')?.includes('application/json')){const error=Error('Dokumenty nejsou dostupné.');error.status=response.ok?403:response.status;throw error;}
+  }else{const s=current.snapshot;await client.getPublicChildDescriptor({parentOutputId:s.id,refId:active.button.refId,appId:active.button.appId,parentPublishedRevision:s.publishedRevision,policy:policy(active.button.appId)});}
+ }catch(error){if(ticket===epoch&&!stopped&&activeChild===active&&[402,403,404,410].includes(error?.status))childUnavailable();}
 }
 function childControlItems(doc,appId){
  remoteControls=[];

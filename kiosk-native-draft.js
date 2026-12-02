@@ -42,7 +42,6 @@ async function compile(saved,presentation,{origin,context,client,resolveExternal
    const common={id:'p'+pi+'-b'+bi,label:b.label,icon:typeof b.icon==='string'?b.icon:''};
    if(b.type==='page'){p.buttons.push({...common,type:'page',pageId:b.target});continue;}
    if(b.type==='app'){
-    if(b.target==='documents'){p.buttons.push({...common,type:'documents-library'});continue;}
     if(b.target==='gallery'){
      if(galleryPageId){p.buttons.push({...common,icon:'gallery',type:'page',pageId:galleryPageId});continue;}
      const result=await root.EduvizeKioskApps.galleryOutputs();result.check();unchanged();

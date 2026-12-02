@@ -18,6 +18,8 @@ rows=[row('menu',1,'kiosk',menu,'2026-12-01T10:00:00Z'),row('menu',2,'kiosk',{pr
 await assert.rejects(apps.resolveOutput({type:'app',target:'menu',label:'Jídelníček'}),/Vyberte zdroj/);
 rows=[row('transport',3,'nsp',{stops:['A'],limit:0},'2026-12-01T10:00:00Z'),row('transport',4,'kiosk',{stops:['A'],limit:25},'2026-12-02T10:00:00Z')];
 assert.equal((await apps.resolveOutput({type:'app',target:'transport',label:'Jízdní řády'})).id,id(4));
+rows=[row('documents',5,'nsp',{items:[{category:'A'}]},'2026-12-01T10:00:00Z'),row('documents',6,'kiosk',{items:[{category:'A'}]},'2026-12-02T10:00:00Z')];
+assert.equal((await apps.resolveOutput({type:'app',target:'documents',label:'Dokumenty'})).id,id(6));
 vm.runInContext(readFileSync(new URL('../kiosk-news.js',import.meta.url),'utf8'),context);
 const config={pages:[{buttons:[{type:'app',target:'news'}]}]},catalog=[{id:'one',name:'Aktuality',url:'https://example.org/feed',mode:'auto',categories:'all'}];
 root.EduvizeKioskNews.applyCatalog(config,catalog);

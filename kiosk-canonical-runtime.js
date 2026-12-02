@@ -6,7 +6,7 @@ let remoteControls=[];
 function previewOutputId(frame){
  if(new URLSearchParams(location.search).get('preview')!=='1')return null;
  try{
-  const url=new URL(frame.src);
+  const url=new URL(frame.dataset.currentUrl||frame.src,location.href);
   if(url.origin!==location.origin||url.hash)return null;
   const short=/^\/o\/([a-f0-9]{32})$/.exec(url.pathname);
   if(short&&!url.search)return short[1];

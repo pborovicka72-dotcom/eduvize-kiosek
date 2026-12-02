@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const source = fs.readFileSync(__dirname + '/eduvize-kiosek/kiosk-canonical-runtime-fixed.js', 'utf8');
+const source = fs.readFileSync(__dirname + '/../kiosk-canonical-runtime.js', 'utf8');
 const fn = source.match(/function previewOutputId\(frame\)\{[\s\S]*?\n\}/)?.[0];
 assert.ok(fn);
 const embedFn = source.match(/function embeddedPresentationFor\(child\)\{[\s\S]*?\n\}/)?.[0];
@@ -44,7 +44,7 @@ for (const [appId, path] of Object.entries(policies)) {
   assert.equal(presentation?.geometry?.width,2780);
   assert.equal(presentation?.geometry?.height,1880);
 }
-const index = fs.readFileSync(__dirname + '/eduvize-kiosek/index.html','utf8');
+const index = fs.readFileSync(__dirname + '/../index.html','utf8');
 assert.match(index,/childOwnsFormat\(frame\.dataset\.currentUrl\|\|frame\.src\)/,
   'the shared embedded format must suppress legacy layout messages');
 console.log('preview URL regression passed');

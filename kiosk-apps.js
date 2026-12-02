@@ -102,8 +102,8 @@
     item.label = style === 'station' ? 'Meteostanice' : 'Počasí';
   }
   function resolve(item, base) {
-    const published=item.type==='app'&&item.target==='documents'?null:canonicalOutput(item.type==='app'?item.appUrl:item.target);if(published)return published;
-    if(item.type==='app'&&item.target!=='documents'&&new URLSearchParams(root.location.search).get('preview')==='1'&&!canonicalOutput(item.appUrl))return null;
+    const published=canonicalOutput(item.type==='app'?item.appUrl:item.target);if(published)return published;
+    if(item.type==='app'&&new URLSearchParams(root.location.search).get('preview')==='1'&&!canonicalOutput(item.appUrl))return null;
     if(item.type!=='image'){const file=documentFile(item.type==='app'?item.appUrl:item.target);if(file)return file;}
     if(item.type==='image'||(['url','document'].includes(item.type)&&imageSource(item.target)))return imageViewer(item.target,base);
     if(item.type==='document'){const url=new URL(item.target,base);if(url.hostname==='eduvize-dokumenty-api.onrender.com'&&url.searchParams.has('document'))url.searchParams.set('eduvize_ui_version',version);if(!['https:','http:'].includes(url.protocol))return null;return url;}
@@ -265,9 +265,6 @@
   }
   function outputEditor(host,item,onChange){
    if(item.type!=='app'||!Object.hasOwn(names,item.target)||['news','weather','school-systems'].includes(item.target))return;
-   if(item.target==='documents'){
-    const note=document.createElement('p');note.className='edu-admin__hint kiosk-app-source-note';note.textContent='Kiosek zobrazí karty kategorií a dokumenty vybraného školního profilu.';host.append(note);return;
-   }
    if(item.target==='gallery'){
     const note=document.createElement('p');note.className='edu-admin__hint kiosk-app-source-note';note.textContent='V kiosku se nejprve zobrazí výběr všech zveřejněných alb. Výstupy NSP zůstávají vázané na jednotlivá alba.';host.append(note);return;
    }

@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const origin='https://test.skola.eduvize.cz',profileId='35da74abaa1b4e4380c01b4a3c1c71fb',id=n=>n.toString(16).padStart(32,'0');
+let rows=[];
+const root={location:{origin,href:origin+'/eduvize-kiosek/config.html'},EduvizeAdminAuth:{ready:Promise.resolve(),status:()=>({connected:true,schoolId:'school',profileId}),getToken:()=> 'token'},EduvizeOutputClient:{create:()=>({listOutputs:async()=>({items:rows,nextCursor:null}),getPublicOutput:async outputId=>{const row=rows.find(x=>x.id===outputId);return {schemaVersion:1,id:outputId,appId:row.appId,publishedRevision:1,presentation:{mode:row.publishedSummary.presentation.mode},payload:row.payload};}})}};
+const context=vm.createContext({window:root,location:root.location,URL,Option:class{},document:{},console});
+vm.runInContext(readFileSync(new URL('../kiosk-apps.js',import.meta.url),'utf8'),context);
+const apps=root.EduvizeKioskApps;
+function row(appId,n,mode,payload,publishedAt){return {schemaVersion:1,appId,id:id(n),profileId,state:'published',url:origin+'/o/'+id(n),publishedRevision:1,publishedAt,payload,publishedSummary:{presentation:{mode}}};}
+const menu={provider:'icanteen',canteen:'https://strava.zskomtu.cz',days:5};
+rows=[row('menu',1,'nsp',menu,'2026-12-01T10:00:00Z'),row('menu',2,'kiosk',{...menu,days:1},'2026-12-02T10:00:00Z')];
+assert.equal((await apps.outputChoices('menu')).items.length,1);
+assert.equal((await apps.resolveOutput({type:'app',target:'menu',label:'Jídelníček'})).id,id(2));
+rows=[row('menu',1,'nsp',menu,'2026-12-01T10:00:00Z')];
+await assert.rejects(apps.resolveOutput({type:'app',target:'menu',label:'Jídelníček'}),/výstup Kiosek/);
+rows=[row('menu',1,'kiosk',menu,'2026-12-01T10:00:00Z'),row('menu',2,'kiosk',{provider:'strava',canteen:'12345'},'2026-12-02T10:00:00Z')];
+await assert.rejects(apps.resolveOutput({type:'app',target:'menu',label:'Jídelníček'}),/Vyberte zdroj/);
+rows=[row('transport',3,'nsp',{stops:['A'],limit:0},'2026-12-01T10:00:00Z'),row('transport',4,'kiosk',{stops:['A'],limit:25},'2026-12-02T10:00:00Z')];
+assert.equal((await apps.resolveOutput({type:'app',target:'transport',label:'Jízdní řády'})).id,id(4));
+vm.runInContext(readFileSync(new URL('../kiosk-news.js',import.meta.url),'utf8'),context);
+const config={pages:[{buttons:[{type:'app',target:'news'}]}]},catalog=[{id:'one',name:'Aktuality',url:'https://example.org/feed',mode:'auto',categories:'all'}];
+root.EduvizeKioskNews.applyCatalog(config,catalog);
+assert.equal(root.EduvizeKioskNews.snapshot(config.pages[0].buttons[0]).id,'one');
+console.log('Source choice: one configured menu source, multiple sources, transport and news passed.');

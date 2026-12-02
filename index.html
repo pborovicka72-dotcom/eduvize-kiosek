@@ -142,7 +142,7 @@ function sendEmbeddedLayout(frame,data,force){const state=JSON.stringify([frame.
 function syncEmbeddedHeader(force=false){
  const menu=document.body.classList.contains('menu-layout');
  const nav=$('tiles'),frame=$('contentFrame');if(!nav||!frame||frame.classList.contains('hidden'))return;
- if(window.EduvizeKioskCanonicalRuntime?.childOwnsFormat(frame.src))return;
+ if(window.EduvizeKioskCanonicalRuntime?.childOwnsFormat(frame.dataset.currentUrl||frame.src))return;
  window.EduvizeKioskEmbeddedHeader?.apply(frame,kioskHeaderStyle());
  if(!menu){sendEmbeddedLayout(frame,{type:'eduvize-kiosk-layout',headerStyle:kioskHeaderStyle(),menuLayout:false,parentMode:'kiosk'},force);return;}
  const rect=nav.getBoundingClientRect(),styles=getComputedStyle(nav),gap=parseFloat(styles.rowGap)||0;

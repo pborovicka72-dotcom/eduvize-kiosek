@@ -69,7 +69,7 @@ function fitWebsite(){
  if(window.EduvizeOutputModes.mode()==='web')return;
  const frame=$('contentFrame');
  if(!inFrame||frame.classList.contains('hidden'))return;
- const url=new URL(frame.src);
+ const url=new URL(frame.dataset.currentUrl||frame.src,location.href);
  if(window.EduvizeKioskApps.identify(url.href)||window.EduvizeKioskApps.isImageViewer(url.href)||url.searchParams.has('embedded_page'))return;
  const wrap=document.querySelector('.wrap'),style=getComputedStyle(wrap);
  const columns=style.gridTemplateColumns.split(' ').map(parseFloat).filter(Number.isFinite);

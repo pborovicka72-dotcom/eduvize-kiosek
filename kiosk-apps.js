@@ -57,12 +57,14 @@
     void Promise.all([currentSchoolSystem(),currentSchoolCapabilities()]).then(([school,capabilities])=>{
       if(!label.isConnected||item.target!=='school-systems')return;
       if(school.provider!==capabilities.provider)throw Error('Uložený školní systém se liší od připojeného. Obnovte nastavení Školních systémů.');
-      select.replaceChildren(new Option('Podle nastavení Školních systémů',''));
+      const defaultAvailable=capabilities.views.includes(school.view);
+      select.replaceChildren(new Option(defaultAvailable?'Podle nastavení Školních systémů':'Vyberte dostupný přehled…',''));
+      select.options[0].disabled=!defaultAvailable;
       for(const view of capabilities.views)select.add(new Option(schoolViews[view],view));
       select.disabled=false;
-      if(settings.view&&capabilities.views.includes(settings.view))select.value=settings.view;
-      else if(settings.view){delete item.schoolView;delete item.appUrl;onChange();return;}
-      note.textContent=capabilities.views.length?'Nabídka odpovídá možnostem připojeného systému '+schoolProviders[school.provider]+'.':'Připojený systém zatím neposkytuje žádný dostupný přehled.';
+      if(settings.view&&!capabilities.views.includes(settings.view)){delete item.schoolView;delete item.appUrl;onChange();return;}
+      select.value=settings.view||'';
+      note.textContent=!defaultAvailable?'Uložený přehled už připojený systém neposkytuje. Vyberte jiný typ.':capabilities.views.length?'Nabídka odpovídá možnostem připojeného systému '+schoolProviders[school.provider]+'.':'Připojený systém zatím neposkytuje žádný dostupný přehled.';
     }).catch(error=>{if(note.isConnected)note.textContent='Přehledy se nepodařilo načíst: '+error.message;});
   }
 

@@ -45,7 +45,7 @@ async function compile(saved,presentation,{origin,context,client,resolveExternal
     if(b.target==='gallery'&&!['album','website'].includes(b.gallerySourceType)){
      if(galleryPageId){p.buttons.push({...common,icon:'gallery',type:'page',pageId:galleryPageId});continue;}
      const result=await root.EduvizeKioskApps.galleryOutputs('album',true);result.check();unchanged();
-     if(!result.items.length)reject('Fotogalerie nemá žádné zveřejněné album v tomto profilu. Zveřejněte alespoň jedno album v aplikaci Fotogalerie.');
+     if(!result.items.length)reject('Fotogalerie nemá žádné použitelné uložené album v tomto profilu. Přidejte album v aplikaci Fotogalerie.');
      let pageId='gallery-p'+pi+'-b'+bi;
      while(c.pages.some(page=>page.id===pageId)||galleryPages.some(page=>page.id===pageId))pageId+='-x';
      const albumPage={id:pageId,title:b.label||'Fotogalerie',subtitle:'Vyberte album',buttons:[]};

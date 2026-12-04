@@ -37,4 +37,14 @@ client.getPublicOutput=async id=>({schemaVersion:1,id,appId:'documents',publishe
 const documents=await context.EduvizeKioskApps.resolveOutput({type:'app',target:'documents',appUrl:origin+'/o/'+documentsNsp});
 assert.equal(documents.id,documentsKiosk);
 assert.equal(created.length,1);
+const dayNsp='7'.repeat(32);
+client.listOutputs=async()=>({items:[{schemaVersion:1,id:dayNsp,appId:'day-progress',profileId:profile,state:'published',archived:false,url:origin+'/o/'+dayNsp,publishedRevision:2,publishedAt:'2026-12-04T08:27:17Z'}],nextCursor:null});
+client.getPublicOutput=async()=>({schemaVersion:1,id:dayNsp,appId:'day-progress',publishedRevision:2,presentation:{mode:'nsp'},payload:{source:'system'}});
+client.getOutput=async()=>({id:dayNsp,appId:'day-progress',profileId:profile,state:'published',archived:false,publishedRevision:2});
+const day=await context.EduvizeKioskApps.resolveOutput({type:'app',target:'day-progress',label:'Průběh dne'});
+assert.equal(day.id,dayNsp);
+assert.equal(created.length,1);
+vm.runInNewContext(fs.readFileSync(new URL('../kiosk-native-draft.js',import.meta.url),'utf8'),context);
+const compiled=await context.EduvizeKioskNativeDraft.compile({schemaVersion:1,data:{title:'Kiosek',pages:[{id:'home',title:'Hlavní nabídka',buttons:[{type:'app',target:'day-progress',label:'Průběh dne'}]}]}},{mode:'kiosk',geometry:{registryId:'kiosk-viewport',registryVersion:1,orientation:'landscape',width:1920,height:1080},interaction:'interactive',kioskLayout:'menu'},{origin,context:()=>({schoolId:'school',profileId:profile}),client,resolveExternal:async()=>{throw Error('Unexpected external request')}});
+assert.equal(compiled.payload.pages[0].buttons[0].childOutputId,dayNsp);
 console.log('Kiosk reused the published news source and left its Web publication unchanged.');

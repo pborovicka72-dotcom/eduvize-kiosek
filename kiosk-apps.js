@@ -324,13 +324,10 @@
    if(item.type!=='app'||!Object.hasOwn(names,item.target))throw Error('Vyberte aplikaci Eduvize.');
    let result=await outputChoices(item.target);result.check();
    let selected=pickPublished(item,result,item.target==='school-systems'?await currentSchoolSystem():null);
-   if(!selected&&item.target==='day-progress'&&root.EduvizeKioskAutoOutputs){
-    const managed=await root.EduvizeKioskAutoOutputs.ensure('day-progress');
-    result=await outputChoices(item.target);result.check();
-    const kioskRows=result.items.filter(row=>row.mode==='kiosk');
-    selected=kioskRows.find(row=>row.id===managed.id)||pickOutput(item,kioskRows);
-   }
-   if(selected&&selected.mode!=='kiosk')selected={...selected,...await root.EduvizeKioskAutoOutputs.ensure(item.target,item.target==='day-progress'?undefined:selected)};
+   // The saved Day clock binds its publication to the saved presentation.
+   // A second Kiosk publication cannot be derived from an NSP/Web setting;
+   // the parent Kiosk runtime supports those published child modes directly.
+   if(selected&&selected.mode!=='kiosk'&&item.target!=='day-progress')selected={...selected,...await root.EduvizeKioskAutoOutputs.ensure(item.target,selected)};
    if(!selected)throw Error(result.items.length?'Vyberte zdroj aplikace pro tlačítko '+(item.label||names[item.target])+'.':'Aplikace '+names[item.target]+' zatím nemá publikovaný výstup. Zveřejněte alespoň jeden odkaz v její administraci.');
    return selected;
   }

@@ -264,11 +264,13 @@
     const previous=sources.get(candidate.sourceKey);
     if(!previous||preferredOutput(candidate,previous)>0)sources.set(candidate.sourceKey,candidate);
    }
-   return {items:[...sources.values()],check};
+   return {items:[...sources.values()],allItems:[...items.values()],check};
   }
-  async function galleryOutputs(kind='album'){
+  async function galleryOutputs(kind='album',prepare=false){
    const result=await outputChoices('gallery');result.check();
-   return {items:result.items.filter(row=>row.mode==='kiosk'&&row.galleryVariant===kind&&(kind!=='album'||/^[a-f0-9]{32}$/.test(row.sourceKey))).sort((a,b)=>a.sourceLabel.localeCompare(b.sourceLabel,'cs')),check:result.check};
+   let items=result.items.filter(row=>row.galleryVariant===kind&&(kind!=='album'||/^[a-f0-9]{32}$/.test(row.sourceKey))).sort((a,b)=>a.sourceLabel.localeCompare(b.sourceLabel,'cs'));
+   if(prepare){items=await Promise.all(items.map(async row=>row.mode==='kiosk'?row:{...row,...await root.EduvizeKioskAutoOutputs.ensure('gallery',row)}));result.check();}
+   return {items,allItems:result.allItems,check:result.check};
   }
   async function currentSchoolSystem(){
    const auth=root.EduvizeAdminAuth,state=auth?.status(),profileId=state?.profileId;
@@ -280,17 +282,16 @@
    return {provider:values.provider,view:values.view};
   }
   function pickOutput(item,rows,schoolSystem){
-   // A Kiosk button can embed only a Kiosk publication. The output list also
-   // contains Web and NSP publications for the same application.
-   rows=rows.filter(row=>row.mode==='kiosk');
+   // Prefer an existing Kiosk publication; a published Web or NSP source can
+   // be materialized as a dedicated Kiosk output while saving the parent.
    if(item.target==='gallery'&&['album','website'].includes(item.gallerySourceType)){
-    const choices=rows.filter(row=>row.mode==='kiosk'&&row.galleryVariant===item.gallerySourceType);
+    const choices=rows.filter(row=>row.galleryVariant===item.gallerySourceType);
     const current=canonicalOutput(item.appUrl);
     return choices.find(row=>row.url===current?.href)||(choices.length===1?choices[0]:null);
    }
    if(item.target==='transport')return rows[0]||null;
-   if(item.target==='day-progress'||item.target==='school-calendar')return rows.filter(row=>row.mode==='kiosk').sort((a,b)=>a.publishedAt.localeCompare(b.publishedAt)||a.id.localeCompare(b.id)).at(-1)||null;
-   if(item.target==='school-systems')return rows.filter(row=>row.mode==='kiosk'&&row.schoolSettings?.provider===schoolSystem?.provider&&row.schoolSettings?.view===(schoolSettings(item).view||schoolSystem?.view)).sort(preferredOutput).at(-1)||null;
+   if(item.target==='day-progress'||item.target==='school-calendar')return rows.sort(preferredOutput).at(-1)||null;
+   if(item.target==='school-systems')return rows.filter(row=>row.schoolSettings?.provider===schoolSystem?.provider&&row.schoolSettings?.view===(schoolSettings(item).view||schoolSystem?.view)).sort(preferredOutput).at(-1)||null;
    const current=canonicalOutput(item.appUrl);
    if(current){const found=rows.find(row=>row.url===current.href);if(found)return found;}
    if(rows.length===1)return rows[0];
@@ -304,18 +305,26 @@
 
    return rows.length===1?rows[0]:null;
   }
+  function pickPublished(item,result,schoolSystem){
+   const current=canonicalOutput(item.appUrl);
+   if(current){
+    const source=result.allItems.find(row=>row.url===current.href);
+    if(source)return result.items.find(row=>row.sourceKey===source.sourceKey)||source;
+   }
+   return pickOutput(item,result.items,schoolSystem);
+  }
   async function resolveOutput(item){
    if(item.type!=='app'||!Object.hasOwn(names,item.target))throw Error('Vyberte aplikaci Eduvize.');
    let result=await outputChoices(item.target);result.check();
-   let kioskRows=result.items.filter(row=>row.mode==='kiosk');
-   let selected=pickOutput(item,kioskRows,item.target==='school-systems'?await currentSchoolSystem():null);
+   let selected=pickPublished(item,result,item.target==='school-systems'?await currentSchoolSystem():null);
    if(!selected&&item.target==='day-progress'&&root.EduvizeKioskAutoOutputs){
     const managed=await root.EduvizeKioskAutoOutputs.ensure('day-progress');
     result=await outputChoices(item.target);result.check();
-    kioskRows=result.items.filter(row=>row.mode==='kiosk');
+    const kioskRows=result.items.filter(row=>row.mode==='kiosk');
     selected=kioskRows.find(row=>row.id===managed.id)||pickOutput(item,kioskRows);
    }
-   if(!selected)throw Error(item.target==='school-systems'?'Pro systém a obsah uložený v aplikaci Školní informační systémy chybí publikovaný výstup typu Kiosek. Uložte odkaz v její administraci.':kioskRows.length?'Vyberte zdroj aplikace pro tlačítko '+(item.label||names[item.target])+'.':'Aplikace '+names[item.target]+' zatím nemá publikovaný výstup typu Kiosek. Uložte odkaz v její administraci.');
+   if(selected&&selected.mode!=='kiosk')selected={...selected,...await root.EduvizeKioskAutoOutputs.ensure(item.target,selected)};
+   if(!selected)throw Error(result.items.length?'Vyberte zdroj aplikace pro tlačítko '+(item.label||names[item.target])+'.':'Aplikace '+names[item.target]+' zatím nemá publikovaný výstup. Zveřejněte alespoň jeden odkaz v její administraci.');
    return selected;
   }
   function outputEditor(host,item,onChange){
@@ -339,9 +348,9 @@
       const result=await galleryOutputs(kind);result.check();if(current!==request||!note.isConnected||item.target!=='gallery')return;
       source.replaceChildren(new Option('Vyberte '+(kind==='album'?'album':'webovou galerii')+'…',''));
       for(const row of result.items)source.add(new Option(row.sourceLabel,row.url));
-      const selected=pickOutput(item,result.items);if(selected){source.value=selected.url;if(item.appUrl!==selected.url){item.appUrl=selected.url;onChange();}}
+      const selected=pickPublished(item,result);if(selected){source.value=selected.url;if(item.appUrl!==selected.url){item.appUrl=selected.url;onChange();}}
       source.disabled=!result.items.length;
-      note.textContent=result.items.length?'':'V aplikaci Fotogalerie zatím není zveřejněný výstup typu Kiosek pro tento zdroj.';
+      note.textContent=result.items.length?'':'V aplikaci Fotogalerie zatím není zveřejněný výstup pro tento zdroj.';
      }catch(error){if(current===request&&note.isConnected)note.textContent='Zdroje se nepodařilo načíst: '+error.message;}
     };
     type.onchange=()=>{item.gallerySourceType=type.value==='all'?undefined:type.value;delete item.appUrl;onChange();void refresh();};
@@ -355,32 +364,32 @@
    select.disabled=true;label.append(select);host.append(note,label);
    void outputChoices(appId).then(async result=>{
     result.check();if(item.target!==appId||!note.isConnected)return;
-    const kioskRows=result.items.filter(row=>row.mode==='kiosk');
+    const availableRows=result.items;
     if(appId==='day-progress'||appId==='school-calendar'){
-     const chosen=pickOutput(item,kioskRows);
+     const chosen=pickPublished(item,result);
      if(chosen&&item.appUrl!==chosen.url){item.appUrl=chosen.url;onChange();}
-     note.textContent=chosen?'Použije se aktuální výstup aplikace.':appId==='day-progress'?'Kiosek připraví výstup Průběhu dne z uloženého nastavení aplikace.':'Ve Školním kalendáři zatím není publikovaný výstup typu Kiosek.';
+     note.textContent=chosen?'Kiosek použije aktuální zveřejněný obsah aplikace.':appId==='day-progress'?'Kiosek připraví výstup Průběhu dne z uloženého nastavení aplikace.':'Ve Školním kalendáři zatím není publikovaný výstup.';
      return;
     }
     if(appId==='transport'){
-     const chosen=pickOutput(item,kioskRows);
+     const chosen=pickPublished(item,result);
      if(chosen&&item.appUrl!==chosen.url){item.appUrl=chosen.url;onChange();}
      note.textContent=chosen?'Jízdní řády použijí aktuální výstup aplikace.':'V Jízdních řádech zatím není publikovaný výstup.';
      return;
     }
     select.replaceChildren(new Option('Vyberte zdroj…',''));
-    for(const row of kioskRows)select.add(new Option(row.sourceLabel,row.url));
-    const chosen=pickOutput(item,kioskRows,appId==='school-systems'?await currentSchoolSystem():null);
+    for(const row of availableRows)select.add(new Option(row.sourceLabel,row.url));
+    const chosen=pickPublished(item,result,appId==='school-systems'?await currentSchoolSystem():null);
     if(item.target!==appId||!note.isConnected)return;
     if(chosen){select.value=chosen.url;if(item.appUrl!==chosen.url){item.appUrl=chosen.url;onChange();}}
     else if(appId==='school-systems'&&item.appUrl){delete item.appUrl;onChange();}
-    select.disabled=appId==='school-systems'||kioskRows.length<2;
-    label.hidden=appId==='school-systems'||kioskRows.length<2;label.style.display=label.hidden?'none':'';
+    select.disabled=appId==='school-systems'||availableRows.length<2;
+    label.hidden=appId==='school-systems'||availableRows.length<2;label.style.display=label.hidden?'none':'';
     if(appId==='school-systems')note.textContent=chosen?'Použije se výstup pro systém a obsah uložený v aplikaci Školní informační systémy.':'Pro aktuální nastavení školního systému chybí publikovaný výstup. Uložte odkaz v aplikaci Školní informační systémy.';
-    else if(kioskRows.length===1)note.textContent='Zdroj aplikace je přiřazen automaticky.';
-    else if(kioskRows.length)note.textContent='Vyberte zdroj, který se zobrazí v kiosku.';
-    else note.textContent='V aplikaci zatím není publikovaný výstup typu Kiosek. Otevřete její administraci a uložte odkaz.';
-    select.onchange=()=>{const row=kioskRows.find(entry=>entry.url===select.value);if(!row)return;item.appUrl=row.url;onChange();};
+    else if(availableRows.length===1)note.textContent='Zdroj aplikace je přiřazen automaticky.';
+    else if(availableRows.length)note.textContent='Vyberte zdroj, který se zobrazí v kiosku.';
+    else note.textContent='V aplikaci zatím není publikovaný výstup. Otevřete její administraci a uložte odkaz.';
+    select.onchange=()=>{const row=availableRows.find(entry=>entry.url===select.value);if(!row)return;item.appUrl=row.url;onChange();};
    }).catch(error=>{if(note.isConnected)note.textContent='Zdroje se nepodařilo načíst: '+error.message;});
   }
   root.EduvizeKioskApps = Object.freeze({urls, names, schoolViews, schoolProviders, schoolSettings, setSchoolSetting, schoolEditor, outputEditor, outputChoices, galleryOutputs, resolveOutput, canonicalOutput, selectApp, buttonKey, weatherText, setWeatherText, identify, normalize, weatherStyle, setWeatherStyle, resolve:resolveForOutput, resolveForOpen, isImageViewer, imageSource, refreshUrl, version});
@@ -415,20 +424,31 @@
   }
   throw Error('Aplikace nepodporuje automatickou přípravu výstupu.');
  }
- async function ensure(appId){
-  if(appId!=='day-progress')throw Error('Automatická příprava této aplikace není dostupná.');
+ async function ensure(appId,source=null){
+  if(appId!=='day-progress'&&!source)throw Error('Nejprve vyberte zveřejněný výstup aplikace.');
   const auth=root.EduvizeAdminAuth;await auth.ready;
   const initial=auth.status(),profileId=initial.profileId,schoolId=initial.schoolId;
   if(!initial.connected||!schoolId||!ID.test(profileId||'')||!auth.getToken('configurations'))throw Error('Nejprve vyberte uložený profil školy.');
   const valid=()=>{const state=auth.status();return state.connected&&state.schoolId===schoolId&&state.profileId===profileId&&!!auth.getToken('configurations');};
   const check=()=>{if(!valid())throw Error('Školní profil se během přípravy změnil.');};
-  const lock='eduvize-kiosk-managed:'+schoolId+':'+profileId+':'+appId;
+  const lock='eduvize-kiosk-managed:'+schoolId+':'+profileId+':'+appId+':'+(source?.id||'saved');
   if(!root.navigator?.locks)throw Error('Pro bezpečné vytvoření výstupu je potřeba aktuální prohlížeč.');
   return root.navigator.locks.request(lock,{mode:'exclusive'},async()=>{
-   check();const draft=await savedDraft(appId,profileId);check();
    const client=root.EduvizeOutputClient.create({getAuthorization:async()=>{check();return 'Bearer '+auth.getToken('configurations');}});
-   const assemblyKey=await key([schoolId,profileId,appId,'assembly']);
-   const outputKey=await key([schoolId,profileId,appId,'output']);
+   check();let draft;
+   if(source){
+    if(!ID.test(source.id||'')||source.appId!==appId||source.mode==='kiosk')throw Error('Neplatný zdroj aplikace.');
+    const sourceRecord=await client.getOutput(source.id);check();
+    const published=await client.getPublicOutput(source.id);check();
+    if(sourceRecord.id!==source.id||sourceRecord.appId!==appId||sourceRecord.profileId!==profileId||sourceRecord.state!=='published'||sourceRecord.publishedRevision!==published.publishedRevision||published.presentation?.mode!==source.mode)throw Error('Zveřejněný zdroj aplikace se změnil.');
+    if(sourceRecord.revision!==sourceRecord.publishedRevision)throw Error('Zdroj aplikace obsahuje nepublikované změny. Nejprve zveřejněte její aktuální výstup.');
+    draft=structuredClone(sourceRecord.draft);
+    if(draft?.schemaVersion!==1||draft?.payloadVersion!==1||!draft.payload||draft.presentation?.mode!==source.mode)throw Error('Zveřejněné nastavení aplikace nelze převést pro Kiosek.');
+    draft.presentation={mode:'kiosk',geometry:{registryId:'kiosk-viewport',registryVersion:1,orientation:'landscape',layoutId:null,segmentId:null,width:1920,height:1080},interaction:'interactive',kioskLayout:'menu'};
+   }else draft=await savedDraft(appId,profileId);
+   check();
+   const assemblyKey=await key([schoolId,profileId,appId,source?.id||'saved','assembly']);
+   const outputKey=await key([schoolId,profileId,appId,source?.id||'saved','output']);
    let slot=await client.lookupOutputSlot({appId,profileId,assemblyKey});check();
    if(!slot?.assemblyId){
     await client.createAssembly({schemaVersion:1,appId,profileId},assemblyKey);check();
@@ -451,7 +471,7 @@
    if(record.state!=='published'||record.publishedRevision!==record.revision){
     record=await client.publishOutput(record.id,{expectedRevision:record.revision},client.newOperation());check();
    }
-   if(record.state!=='published')throw Error('Publikaci Průběhu dne se nepodařilo potvrdit.');
+   if(record.state!=='published')throw Error('Publikaci aplikace pro Kiosek se nepodařilo potvrdit.');
    return {id:record.id,url:root.location.origin+'/o/'+record.id};
   });
  }

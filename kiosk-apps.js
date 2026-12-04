@@ -21,7 +21,9 @@
   const schoolViews=Object.freeze({overview:'Školní přehled',teacher_overview:'Přehled učitelů',timetable:'Rozvrhy tříd · aktuální',permanent:'Rozvrhy tříd · stálé',teacher_timetable:'Rozvrhy učitelů · aktuální',teacher_permanent:'Rozvrhy učitelů · stálé',changes:'Suplování',staffchanges:'Náhrady učitelů',guards:'Změny dozorů',events:'Události',notices:'Oznámení',substitution_overview:'Přehled suplování'});
   const schoolProviders=Object.freeze({bakalari:'Bakaláři',edupage:'EduPage',edookit:'Edookit',skolaonline:'Škola OnLine'});
   function schoolSettings(item){
-    return {view:Object.hasOwn(schoolViews,item.schoolView)?item.schoolView:''};
+    let legacy='';
+    try{if(identify(item.appUrl)==='school-systems')legacy=new URL(item.appUrl).searchParams.get('view')||'';}catch{}
+    return {view:Object.hasOwn(schoolViews,item.schoolView)?item.schoolView:Object.hasOwn(schoolViews,legacy)?legacy:''};
   }
   function setSchoolSetting(item,key,value){
     if(item.type!=='app'||item.target!=='school-systems'||key!=='view'||!Object.hasOwn(schoolViews,value))return;
@@ -255,7 +257,7 @@
    }
    if(item.target==='transport')return rows[0]||null;
    if(item.target==='day-progress'||item.target==='school-calendar')return rows.filter(row=>row.mode==='kiosk').sort((a,b)=>a.publishedAt.localeCompare(b.publishedAt)||a.id.localeCompare(b.id)).at(-1)||null;
-   if(item.target==='school-systems')return rows.filter(row=>row.mode==='kiosk'&&row.schoolSettings?.provider===schoolSystem?.provider&&row.schoolSettings?.view===(item.schoolView||schoolSystem?.view)).sort(preferredOutput).at(-1)||null;
+   if(item.target==='school-systems')return rows.filter(row=>row.mode==='kiosk'&&row.schoolSettings?.provider===schoolSystem?.provider&&row.schoolSettings?.view===(schoolSettings(item).view||schoolSystem?.view)).sort(preferredOutput).at(-1)||null;
    const current=canonicalOutput(item.appUrl);
    if(current){const found=rows.find(row=>row.url===current.href);if(found)return found;}
    if(rows.length===1)return rows[0];

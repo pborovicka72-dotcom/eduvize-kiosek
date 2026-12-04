@@ -20,6 +20,23 @@
 
   const schoolViews=Object.freeze({overview:'Školní přehled',teacher_overview:'Přehled učitelů',timetable:'Rozvrhy tříd · aktuální',permanent:'Rozvrhy tříd · stálé',teacher_timetable:'Rozvrhy učitelů · aktuální',teacher_permanent:'Rozvrhy učitelů · stálé',changes:'Suplování',staffchanges:'Náhrady učitelů',guards:'Změny dozorů',events:'Události',notices:'Oznámení',substitution_overview:'Přehled suplování'});
   const schoolProviders=Object.freeze({bakalari:'Bakaláři',edupage:'EduPage',edookit:'Edookit',skolaonline:'Škola OnLine'});
+  const schoolCapabilities=new Set(['timetable','permanent','changes','staffchanges','guards','events','notices']);
+  function availableSchoolViews(provider,capabilities){
+    const supported=new Set(Array.isArray(capabilities)?capabilities.filter(value=>schoolCapabilities.has(value)):[]);
+    return Object.keys(schoolViews).filter(view=>view!=='substitution_overview'&&!(provider==='skolaonline'&&view.startsWith('teacher_'))&&(['overview','teacher_overview'].includes(view)||supported.has(view.replace(/^teacher_/,''))));
+  }
+  async function currentSchoolCapabilities(){
+    const auth=root.EduvizeAdminAuth;await auth?.ready;const profile=auth?.status()?.profileId;
+    if(!auth?.getToken('configurations')||!/^[a-f0-9]{32}$/.test(profile||''))throw Error('Vyberte uložený školní profil.');
+    const response=await auth.fetch('/skolni-systemy/api/admin/status',{cache:'no-store',signal:AbortSignal.timeout(15000)},'configurations');
+    if(auth.status().profileId!==profile)throw Error('Profil se během načítání změnil.');
+    const data=await response.json();
+    if(!response.ok)throw Error(data.message||'Možnosti školního systému nejsou dostupné.');
+    if(!data.connected)throw Error('Školní systém není připojený.');
+    const provider=data.connectionMode==='interface'?'bakalari':data.connectionMode;
+    if(!Object.hasOwn(schoolProviders,provider))throw Error('Připojený školní systém není rozpoznán.');
+    return {provider,views:availableSchoolViews(provider,data.cachedCapabilities)};
+  }
   function schoolSettings(item){
     let legacy='';
     try{if(identify(item.appUrl)==='school-systems')legacy=new URL(item.appUrl).searchParams.get('view')||'';}catch{}
@@ -32,10 +49,21 @@
   function schoolEditor(host,item,onChange){
     const settings=schoolSettings(item);
     const label=document.createElement('label');label.className='edu-admin__field';label.textContent='Typ přehledu';
-    const select=document.createElement('select');select.add(new Option('Podle nastavení Školních systémů',''));
-    for(const [value,name] of Object.entries(schoolViews))select.add(new Option(name,value));
-    select.value=settings.view;select.onchange=()=>{if(select.value)setSchoolSetting(item,'view',select.value);else{delete item.schoolView;delete item.appUrl;}onChange();};
-    label.append(select);host.append(label);
+    const select=document.createElement('select'),note=document.createElement('p');
+    select.disabled=true;select.add(new Option('Načítám dostupné přehledy…',''));
+    note.className='edu-admin__hint kiosk-app-source-note';note.setAttribute('role','status');
+    select.onchange=()=>{if(select.value)setSchoolSetting(item,'view',select.value);else{delete item.schoolView;delete item.appUrl;}onChange();};
+    label.append(select);host.append(label,note);
+    void Promise.all([currentSchoolSystem(),currentSchoolCapabilities()]).then(([school,capabilities])=>{
+      if(!label.isConnected||item.target!=='school-systems')return;
+      if(school.provider!==capabilities.provider)throw Error('Uložený školní systém se liší od připojeného. Obnovte nastavení Školních systémů.');
+      select.replaceChildren(new Option('Podle nastavení Školních systémů',''));
+      for(const view of capabilities.views)select.add(new Option(schoolViews[view],view));
+      select.disabled=false;
+      if(settings.view&&capabilities.views.includes(settings.view))select.value=settings.view;
+      else if(settings.view){delete item.schoolView;delete item.appUrl;onChange();return;}
+      note.textContent=capabilities.views.length?'Nabídka odpovídá možnostem připojeného systému '+schoolProviders[school.provider]+'.':'Připojený systém zatím neposkytuje žádný dostupný přehled.';
+    }).catch(error=>{if(note.isConnected)note.textContent='Přehledy se nepodařilo načíst: '+error.message;});
   }
 
   function buttonKey(item){return JSON.stringify([item?.type,item?.target,item?.appUrl||'',item?.label||'']);}

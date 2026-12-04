@@ -3,44 +3,37 @@
   'use strict';
   const version = '20261106-school-calendar-1';
   const urls = Object.freeze({
-    gallery:'https://pborovicka72-dotcom.github.io/eduvize-styly/fotogalerie/index.html',
-    'school-calendar':new URL('/eduvize-skolni-kalendar/',root.location?.origin||'https://skola.eduvize.cz').href,
-    'day-progress':'https://eduvize-prubeh-dne.onrender.com/index.html',
-    menu: 'https://eduvize-jidelnicek.onrender.com/index.html?canteen=11592',
-    'school-systems': 'https://eduvize-skolni-systemy.onrender.com/index.html',
-    weather: 'https://eduvize-weather.onrender.com/display',
-    holidays: 'https://pborovicka72-dotcom.github.io/eduvize-svatky/',
-    transport: 'https://pborovicka72-dotcom.github.io/eduvize-jizdni-rady/index.html',
-    wisdom: 'https://pborovicka72-dotcom.github.io/eduvize-moudrost-dne/index.html',
-    documents: 'https://eduvize-dokumenty-api.onrender.com/display',
-    news: 'https://eduvize-aktuality.onrender.com/?display=1&v=20261101-all-align-9'
+    gallery:(location.origin+"/eduvize-styly/fotogalerie/index.html"),
+    'school-calendar':new URL('/eduvize-skolni-kalendar/',root.location?.origin||(location.origin+"")).href,
+    'day-progress':(location.origin+"/prubeh-dne/index.html"),
+    menu: (location.origin+"/jidelnicek/index.html"),
+    'school-systems': (location.origin+"/skolni-systemy/index.html"),
+    weather: (location.origin+"/pocasi/display"),
+    holidays: (location.origin+"/eduvize-svatky/"),
+    transport: (location.origin+"/eduvize-jizdni-rady/index.html"),
+    wisdom: (location.origin+"/eduvize-moudrost-dne/index.html"),
+    documents: (location.origin+"/display"),
+    news: (location.origin+"/aktuality/?display=1&v=20261101-all-align-9")
   });
   const names=Object.freeze({gallery:'Fotogalerie','school-calendar':'Školní kalendář','day-progress':'Průběh dne',menu:'Jídelníček','school-systems':'Školní informační systémy',weather:'Počasí',holidays:'Svátky a jmeniny',transport:'Jízdní řády',wisdom:'Moudrost dne',documents:'Dokumenty školy',news:'Aktuality školy'});
-  function selectApp(item,app){if(!urls[app])return;item.type='app';item.target=app;item.label=names[app];delete item.appUrl;if(app==='school-systems')item.appUrl=urls[app]+'?view=timetable';}
+  function selectApp(item,app){if(!urls[app])return;item.type='app';item.target=app;item.label=names[app];delete item.appUrl;delete item.schoolView;if(app==='gallery')item.gallerySourceType='album';else delete item.gallerySourceType;}
 
-  const schoolViews=Object.freeze({overview:'Školní přehled',timetable:'Rozvrhy tříd · aktuální',permanent:'Rozvrhy tříd · stálé',teacher_timetable:'Rozvrhy učitelů · aktuální',teacher_permanent:'Rozvrhy učitelů · stálé',changes:'Suplování',staffchanges:'Náhrady učitelů',guards:'Změny dozorů',events:'Události',notices:'Oznámení'});
+  const schoolViews=Object.freeze({overview:'Školní přehled',teacher_overview:'Přehled učitelů',timetable:'Rozvrhy tříd · aktuální',permanent:'Rozvrhy tříd · stálé',teacher_timetable:'Rozvrhy učitelů · aktuální',teacher_permanent:'Rozvrhy učitelů · stálé',changes:'Suplování',staffchanges:'Náhrady učitelů',guards:'Změny dozorů',events:'Události',notices:'Oznámení',substitution_overview:'Přehled suplování'});
   const schoolProviders=Object.freeze({bakalari:'Bakaláři',edupage:'EduPage',edookit:'Edookit',skolaonline:'Škola OnLine'});
   function schoolSettings(item){
-    const u=new URL(identify(item.appUrl)==='school-systems'?item.appUrl:urls['school-systems']);
-    return {provider:Object.hasOwn(schoolProviders,u.searchParams.get('provider'))?u.searchParams.get('provider'):'bakalari',view:Object.hasOwn(schoolViews,u.searchParams.get('view'))?u.searchParams.get('view'):'permanent'};
+    return {view:Object.hasOwn(schoolViews,item.schoolView)?item.schoolView:''};
   }
   function setSchoolSetting(item,key,value){
-    if(item.type!=='app'||item.target!=='school-systems'||!Object.hasOwn(key==='provider'?schoolProviders:key==='view'?schoolViews:{},value))return;
-    const u=new URL(identify(item.appUrl)==='school-systems'?item.appUrl:urls['school-systems']);
-    u.searchParams.set(key,value);item.appUrl=u.href;
+    if(item.type!=='app'||item.target!=='school-systems'||key!=='view'||!Object.hasOwn(schoolViews,value))return;
+    item.schoolView=value;delete item.appUrl;
   }
   function schoolEditor(host,item,onChange){
     const settings=schoolSettings(item);
-    for(const [key,title,options] of [['provider','Školní systém',schoolProviders],['view','Typ obsahu',schoolViews]]){
-      const label=document.createElement('label');label.className='edu-admin__field';label.textContent=title;
-      const select=document.createElement('select');
-      for(const [value,name] of Object.entries(options)){const option=document.createElement('option');option.value=value;option.textContent=name;select.append(option);}
-      select.value=settings[key];select.onchange=()=>{setSchoolSetting(item,key,select.value);onChange();};label.append(select);host.append(label);
-    }
-    const hint=document.createElement('p');hint.className='edu-admin__hint';hint.textContent='Dostupnost obsahu závisí na připojeném systému a oprávněních školy. Další nastavení lze převzít vložením odkazu z administrace Školních systémů.';host.append(hint);
-    const label=document.createElement('label');label.className='edu-admin__field';label.textContent='Nastavený odkaz ze Školních systémů (volitelné)';
-    const input=document.createElement('input');input.type='url';input.value=item.appUrl||'';input.placeholder=urls['school-systems'];
-    input.onchange=()=>{const value=input.value.trim();if(value&&identify(value)!=='school-systems'){input.setCustomValidity('Vložte odkaz na aplikaci Školní informační systémy.');input.reportValidity();return;}input.setCustomValidity('');if(value)item.appUrl=value;else delete item.appUrl;onChange();};label.append(input);host.append(label);
+    const label=document.createElement('label');label.className='edu-admin__field';label.textContent='Typ přehledu';
+    const select=document.createElement('select');select.add(new Option('Podle nastavení Školních systémů',''));
+    for(const [value,name] of Object.entries(schoolViews))select.add(new Option(name,value));
+    select.value=settings.view;select.onchange=()=>{if(select.value)setSchoolSetting(item,'view',select.value);else{delete item.schoolView;delete item.appUrl;}onChange();};
+    label.append(select);host.append(label);
   }
 
   function buttonKey(item){return JSON.stringify([item?.type,item?.target,item?.appUrl||'',item?.label||'']);}
@@ -71,11 +64,12 @@
     for (const [app, host] of Object.entries(hosts)) if (url.hostname === host) return app;
     return null;
   }
-  function documentFile(value){try{const u=new URL(value);if(u.username||u.password)return null;if((u.hostname==='eduvize-dokumenty-api.onrender.com'||['skola.eduvize.cz','test.skola.eduvize.cz'].includes(u.hostname)&&u.protocol==='https:'&&!u.port)&&u.pathname==='/display'&&u.searchParams.has('document')){u.searchParams.set('viewMode','kiosk');u.searchParams.set('interaction','interactive');u.searchParams.set('output','kiosk');u.searchParams.set('eduvize_ui_version',version);return u;}const match=(u.hostname==='eduvize-dokumenty-api.onrender.com'||['skola.eduvize.cz','test.skola.eduvize.cz'].includes(u.hostname)&&u.protocol==='https:'&&!u.port)&&u.pathname.match(/^\/api\/documents\/([^/]+)\/file$/);if(!match)return null;const view=new URL('https://eduvize-dokumenty-api.onrender.com/display');for(const [key,value] of u.searchParams)view.searchParams.append(key,value);view.hash=u.hash;view.searchParams.set('document',decodeURIComponent(match[1]));view.searchParams.set('viewMode','kiosk');view.searchParams.set('interaction','interactive');view.searchParams.set('output','kiosk');view.searchParams.set('eduvize_ui_version',version);return view;}catch{return null;}}
+  function documentFile(value){try{const u=new URL(value);if(u.username||u.password)return null;if((u.hostname==='eduvize-dokumenty-api.onrender.com'||['skola.eduvize.cz','test.skola.eduvize.cz'].includes(u.hostname)&&u.protocol==='https:'&&!u.port)&&u.pathname==='/display'&&u.searchParams.has('document')){u.searchParams.set('viewMode','kiosk');u.searchParams.set('interaction','interactive');u.searchParams.set('output','kiosk');u.searchParams.set('eduvize_ui_version',version);return u;}const match=(u.hostname==='eduvize-dokumenty-api.onrender.com'||['skola.eduvize.cz','test.skola.eduvize.cz'].includes(u.hostname)&&u.protocol==='https:'&&!u.port)&&u.pathname.match(/^\/api\/documents\/([^/]+)\/file$/);if(!match)return null;const view=new URL((location.origin+"/display"));for(const [key,value] of u.searchParams)view.searchParams.append(key,value);view.hash=u.hash;view.searchParams.set('document',decodeURIComponent(match[1]));view.searchParams.set('viewMode','kiosk');view.searchParams.set('interaction','interactive');view.searchParams.set('output','kiosk');view.searchParams.set('eduvize_ui_version',version);return view;}catch{return null;}}
   function imageSource(value){try{const u=new URL(value);return ['http:','https:'].includes(u.protocol)&&(/\.(?:png|jpe?g|gif|webp|avif|svg|bmp)(?:$)/i.test(u.pathname)||/^encrypted-tbn\d*\.gstatic\.com$/i.test(u.hostname)||u.hostname==='images.unsplash.com');}catch{return false;}}
-  function imageViewer(value,base){const source=new URL(value,base);if(!['http:','https:'].includes(source.protocol))return null;const viewer=new URL('https://pborovicka72-dotcom.github.io/eduvize-styly/design-system/image-viewer.html');viewer.searchParams.set('src',source.href);viewer.searchParams.set('v',version);return viewer;}
+  function imageViewer(value,base){const source=new URL(value,base);if(!['http:','https:'].includes(source.protocol))return null;const viewer=new URL((location.origin+"/eduvize-styly/design-system/image-viewer.html"));viewer.searchParams.set('src',source.href);viewer.searchParams.set('v',version);return viewer;}
   function normalize(config) {
     if (!config || !Array.isArray(config.pages)) return config;
+    if (!config.pages.some(page=>page.id==='school')) config.pages.push({id:'school',title:'O škole',buttons:[]});
     for(const page of config.pages) if(page.id==='school') page.buttons=(page.buttons||[]).filter(item=>!(item.type==='page'&&item.target==='home'&&/^zpět$/i.test((item.label||'').trim())));
     for (const page of config.pages) for (const item of page.buttons || []) {
       if(item.type==='app'&&item.appUrl){const previous=documentFile(item.appUrl);if(previous){item.type='document';item.target=previous.href;delete item.appUrl;delete item.zoom;continue;}if(imageSource(item.appUrl)){item.type='image';item.target=item.appUrl;delete item.appUrl;delete item.zoom;continue;}}
@@ -101,6 +95,8 @@
     item.label = style === 'station' ? 'Meteostanice' : 'Počasí';
   }
   function resolve(item, base) {
+    const published=item.type==='app'&&item.target==='documents'?null:canonicalOutput(item.type==='app'?item.appUrl:item.target);if(published)return published;
+    if(item.type==='app'&&item.target!=='documents'&&new URLSearchParams(root.location.search).get('preview')==='1'&&!canonicalOutput(item.appUrl))return null;
     if(item.type!=='image'){const file=documentFile(item.type==='app'?item.appUrl:item.target);if(file)return file;}
     if(item.type==='image'||(['url','document'].includes(item.type)&&imageSource(item.target)))return imageViewer(item.target,base);
     if(item.type==='document'){const url=new URL(item.target,base);if(url.hostname==='eduvize-dokumenty-api.onrender.com'&&url.searchParams.has('document'))url.searchParams.set('eduvize_ui_version',version);if(!['https:','http:'].includes(url.protocol))return null;return url;}
@@ -122,6 +118,11 @@
       if(app==='weather'&&!['misto','place','lat','lon','station'].some(key=>url.searchParams.has(key)))url.searchParams.set('weather_settings','browser');
       if(app==='transport'&&!url.searchParams.has('stops')&&!url.searchParams.has('name'))url.searchParams.set('transport_settings','browser');
       if (app === 'news') url.searchParams.set('display', '1');
+      if (app === 'documents') {
+        const profile=root.EduvizeAdminAuth?.status?.().profileId||new URLSearchParams(root.location.search).get('edu-profile');
+        if(!/^[a-f0-9]{32}$/.test(profile||''))return null;
+        url.searchParams.set('edu-profile',profile);
+      }
     }
     return url;
   }
@@ -137,23 +138,284 @@
     });
     imageChecks.set(url,result);result.then(found=>{if(!found)imageChecks.delete(url);});return result;
   }
-  function isImageViewer(value){try{const u=new URL(value);return u.origin==='https://pborovicka72-dotcom.github.io'&&u.pathname==='/eduvize-styly/design-system/image-viewer.html';}catch{return false;}}
+  function isImageViewer(value){try{const u=new URL(value);return u.origin===(location.origin+"")&&u.pathname==='/eduvize-styly/design-system/image-viewer.html';}catch{return false;}}
   function refreshUrl(value,base){
     const url=new URL(value,base);
+    if(canonicalOutput(url.href)||url.searchParams.has('edu-output'))return url;
     if(identify(url.href))url.searchParams.set('eduvize_ui_version',version);
     if(isImageViewer(url.href))url.searchParams.set('v',version);
     return url;
   }
   function resolveForOutput(item,base){
     const url=resolve(item,base);
+    if(url&&canonicalOutput(url.href))return url;
     return url&&root.EduvizeOutputModes&&(item.type==='document'||identify(url.href)||isImageViewer(url.href))?root.EduvizeOutputModes.url(url,root.EduvizeOutputModes.mode()==='web'?'web':'kiosk'):url;
   }
   async function resolveForOpen(item,base){
-    const url=resolveForOutput(item,base);if(!url)return null;
+    const url=resolveForOutput(item,base);if(!url)return null;if(canonicalOutput(url.href))return await root.EduvizeKioskCanonicalRuntime?.preparePreview?.(url)||url;
     if(item.type!=='url'||identify(item.target)||isImageViewer(url.href))return url;
     const result=await probeImage(url.href)?imageViewer(url.href,base):url;return isImageViewer(result.href)&&root.EduvizeOutputModes?.mode()==='web'?root.EduvizeOutputModes.url(result,'web'):result;
   }
-  root.EduvizeKioskApps = Object.freeze({urls, names, schoolViews, schoolProviders, schoolSettings, setSchoolSetting, schoolEditor, selectApp, buttonKey, weatherText, setWeatherText, identify, normalize, weatherStyle, setWeatherStyle, resolve:resolveForOutput, resolveForOpen, isImageViewer, imageSource, refreshUrl, version});
+  let outputSDK;
+  function canonicalOutput(value){try{const u=new URL(value,root.location.href);return u.origin===root.location.origin&&!u.username&&!u.password&&/^\/o\/[a-f0-9]{32}$/.test(u.pathname)&&!u.search&&!u.hash?u:null;}catch{return null;}}
+  function outputSDKReady(){if(typeof root.EduvizeOutputClient?.create==='function')return Promise.resolve();if(!outputSDK)outputSDK=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/eduvize-styly/design-system/output-client.js?v=20261116-link-management-r1';script.onload=()=>typeof root.EduvizeOutputClient?.create==='function'?resolve():reject(Error('Knihovna výstupů není dostupná.'));script.onerror=()=>reject(Error('Knihovna výstupů není dostupná.'));document.head.append(script);}).catch(e=>{outputSDK=null;throw e;});return outputSDK;}
+  function outputDescription(appId,payload){
+   if(!payload||typeof payload!=='object')return '';
+   if(appId==='menu')return String(payload.name||payload.canteen&&'Jídelna '+payload.canteen||'').slice(0,55);
+   if(appId==='transport')return Array.isArray(payload.stops)?payload.stops.join(', ').slice(0,55):'';
+   if(appId==='weather')return String(payload.place||'').slice(0,55);
+   if(appId==='news')return String(payload.sourceName||payload.url||'').slice(0,55);
+   if(appId==='gallery')return String(payload.settings?.displayName||payload.name||payload.albumName||payload.settings?.websiteUrl||'').slice(0,80);
+   if(appId==='school-systems')return [schoolProviders[payload.provider]||payload.provider,schoolViews[payload.target==='teacher'?'teacher_'+payload.view:payload.view]||schoolViews[payload.view]||payload.view].filter(Boolean).join(' · ').slice(0,55);
+   if(appId==='school-calendar')return String(payload.schoolName||'').slice(0,55);
+   if(appId==='documents'&&Array.isArray(payload.items))return payload.items.length+' dokumentů';
+   if(appId==='day-progress')return String(payload.title||'').slice(0,55);
+   return '';
+  }
+  const outputModeNames={web:'Běžná stránka',kiosk:'Kiosek',nsp:'Newline Signage Pro'};
+  function sourceKey(appId,payload){
+   if(appId==='transport')return 'transport';
+   if(appId==='wisdom')return 'wisdom';
+   if(appId==='menu')return JSON.stringify([payload?.provider,payload?.canteen]);
+   if(appId==='news')return JSON.stringify([payload?.url,payload?.mode,payload?.categories]);
+   if(appId==='gallery')return payload?.settings?.websiteUrl?JSON.stringify(['website',payload.albumId,payload.outputSourceId||payload.settings.websiteUrl]):String(payload?.albumId||payload?.name||'');
+   if(appId==='weather')return JSON.stringify([payload?.place,payload?.weatherStyle]);
+   if(appId==='school-systems')return JSON.stringify([payload?.provider,payload?.target,payload?.view]);
+   return JSON.stringify(payload);
+  }
+  function gallerySourceLabel(payload,title){
+   const website=payload?.settings?.websiteUrl;
+   if(!website)return String(payload?.settings?.displayName||payload?.name||title).trim().slice(0,80);
+   try{
+    const url=new URL(website),path=decodeURIComponent(url.pathname).replace(/\/$/,'');
+    return ('Webová galerie · '+url.host+path).slice(0,100);
+   }catch{return 'Webová galerie';}
+  }
+  function preferredOutput(a,b){
+   const rank={kiosk:3,web:2,nsp:1};
+   return (rank[a.mode]||0)-(rank[b.mode]||0)||a.publishedAt.localeCompare(b.publishedAt)||a.id.localeCompare(b.id);
+  }
+  async function outputChoices(appId){
+   if(!Object.hasOwn(names,appId))throw Error('Neznámá aplikace.');
+   const auth=root.EduvizeAdminAuth;await auth?.ready;const state=auth?.status();
+   const token=auth?.getToken('configurations');
+   if(!token||!state?.connected||!state.schoolId||!/^[a-f0-9]{32}$/.test(state.profileId||''))throw Error('Přihlaste se ke škole a vyberte uložený profil.');
+   const valid=()=>{const now=auth.status();return root.EduvizeAdminAuth===auth&&!!auth.getToken('configurations')&&now.connected===true&&now.schoolId===state.schoolId&&now.profileId===state.profileId;};
+   const check=()=>{if(!valid())throw Error('Přihlášení nebo profil se změnily. Načtěte výstupy znovu.');};
+   await outputSDKReady();check();const client=root.EduvizeOutputClient.create({getAuthorization:async()=>{check();return 'Bearer '+auth.getToken('configurations');}}),items=new Map(),seen=new Set();let after=null;
+   for(let page=0;;page++){
+    if(page>=100)throw Error('Seznam výstupů je příliš dlouhý.');check();const data=await client.listOutputs({appId:appId==='documents'?'all':appId,profileId:state.profileId,after,limit:100});check();
+    if(!data||!Array.isArray(data.items)||data.items.length>100||!(data.nextCursor===null||/^[a-f0-9]{32}$/.test(data.nextCursor||'')))throw Error('Neplatná stránka výstupů.');
+    for(const row of data.items){
+     if(row?.schemaVersion!==1||row.profileId!==state.profileId||!/^[a-f0-9]{32}$/.test(row.id||''))throw Error('Výstup nepatří vybranému profilu.');
+     if(row.appId!==appId){if(appId==='documents')continue;throw Error('Výstup nepatří vybrané aplikaci.');}
+     if(row.state!=='published'||row.archived===true)continue;
+     if(row.url!==root.location.origin+'/o/'+row.id||!canonicalOutput(row.url)||!Number.isSafeInteger(row.publishedRevision)||row.publishedRevision<0)throw Error('Neplatný publikovaný výstup.');
+     const snapshot=await client.getPublicOutput(row.id);check();if(snapshot?.schemaVersion!==1||snapshot.id!==row.id||snapshot.appId!==appId||snapshot.publishedRevision!==row.publishedRevision)throw Error('Publikovaný výstup se během načítání změnil.');
+     if(!['kiosk','web','nsp'].includes(snapshot.presentation?.mode))continue;
+     const weatherVariant=appId==='weather'?snapshot.payload?.weatherStyle:'';
+     if(appId==='weather'&&!['standard','station'].includes(weatherVariant))throw Error('Publikované počasí nemá platný typ zobrazení.');
+     const variantLabel=weatherVariant==='station'?'Meteostanice':weatherVariant==='standard'?'Klasické počasí':'';
+     const schoolVariant=appId==='school-systems'?[schoolProviders[snapshot.payload?.provider],schoolViews[snapshot.payload?.target==='teacher'?'teacher_'+snapshot.payload?.view:snapshot.payload?.view]||schoolViews[snapshot.payload?.view]].filter(Boolean).join(' · '):'';
+     if(appId==='school-systems'&&!schoolVariant.includes(' · '))throw Error('Publikovaný školní přehled nemá platného poskytovatele nebo typ.');
+     const title=String(row.label||variantLabel||schoolVariant||names[appId]).trim().slice(0,80);
+     const description=outputDescription(appId,snapshot.payload);
+     const mode=outputModeNames[snapshot.presentation?.mode]||snapshot.presentation?.mode||'';
+     const label=[title,variantLabel&&variantLabel!==title?variantLabel:'',schoolVariant&&schoolVariant!==title&&schoolVariant!==description?schoolVariant:'',description&&description!==title?description:'',mode,'ID '+row.id.slice(0,8)].filter(Boolean).join(' · ');
+     const value={id:row.id,appId,url:row.url,label,sourceLabel:appId==='gallery'?gallerySourceLabel(snapshot.payload,title):description||title,sourceId:row.sourceId||snapshot.payload?.albumId||'',galleryVariant:appId==='gallery'?(snapshot.payload?.settings?.websiteUrl?'website':'album'):null,newsSource:appId==='news'?{url:snapshot.payload?.url,mode:snapshot.payload?.mode,categories:snapshot.payload?.categories,sourceName:snapshot.payload?.sourceName}:null,weatherVariant,schoolVariant,schoolSettings:appId==='school-systems'?{provider:snapshot.payload?.provider,view:snapshot.payload?.target==='teacher'?'teacher_'+snapshot.payload?.view:snapshot.payload?.view}:null,publishedRevision:row.publishedRevision,publishedAt:row.publishedAt||'',mode:snapshot.presentation.mode,sourceKey:sourceKey(appId,snapshot.payload)};
+     if(items.has(row.id)&&items.get(row.id).publishedRevision!==row.publishedRevision)throw Error('Revize výstupu se změnila.');items.set(row.id,value);
+    }
+    if(data.nextCursor===null)break;if(!data.items.length||seen.has(data.nextCursor)||after&&data.nextCursor<=after)throw Error('Neplatné stránkování výstupů.');seen.add(data.nextCursor);after=data.nextCursor;
+   }
+   check();const sources=new Map();
+   for(const candidate of items.values()){
+    const previous=sources.get(candidate.sourceKey);
+    if(!previous||preferredOutput(candidate,previous)>0)sources.set(candidate.sourceKey,candidate);
+   }
+   return {items:[...sources.values()],check};
+  }
+  async function galleryOutputs(kind='album'){
+   const result=await outputChoices('gallery');result.check();
+   return {items:result.items.filter(row=>row.mode==='kiosk'&&row.galleryVariant===kind&&(kind!=='album'||/^[a-f0-9]{32}$/.test(row.sourceKey))).sort((a,b)=>a.sourceLabel.localeCompare(b.sourceLabel,'cs')),check:result.check};
+  }
+  async function currentSchoolSystem(){
+   const auth=root.EduvizeAdminAuth,state=auth?.status(),profileId=state?.profileId;
+   if(!/^[a-f0-9]{32}$/.test(profileId||'')||!root.EduvizeProfiles)throw Error('Nastavení školního systému vybraného profilu není dostupné.');
+   const profile=await root.EduvizeProfiles.request('/'+profileId,{fresh:true});
+   if(auth.status().profileId!==profileId)throw Error('Profil se během načítání změnil.');
+   const values=profile?.apps?.['school-systems']?.config?.values;
+   if(!values||!Object.hasOwn(schoolProviders,values.provider)||!Object.hasOwn(schoolViews,values.view))throw Error('V aplikaci Školní informační systémy nejprve uložte výběr systému a obsahu.');
+   return {provider:values.provider,view:values.view};
+  }
+  function pickOutput(item,rows,schoolSystem){
+   if(item.target==='gallery'&&['album','website'].includes(item.gallerySourceType)){
+    const choices=rows.filter(row=>row.mode==='kiosk'&&row.galleryVariant===item.gallerySourceType);
+    const current=canonicalOutput(item.appUrl);
+    return choices.find(row=>row.url===current?.href)||(choices.length===1?choices[0]:null);
+   }
+   if(item.target==='transport')return rows[0]||null;
+   if(item.target==='day-progress'||item.target==='school-calendar')return rows.filter(row=>row.mode==='kiosk').sort((a,b)=>a.publishedAt.localeCompare(b.publishedAt)||a.id.localeCompare(b.id)).at(-1)||null;
+   if(item.target==='school-systems')return rows.filter(row=>row.mode==='kiosk'&&row.schoolSettings?.provider===schoolSystem?.provider&&row.schoolSettings?.view===(item.schoolView||schoolSystem?.view)).sort(preferredOutput).at(-1)||null;
+   const current=canonicalOutput(item.appUrl);
+   if(current){const found=rows.find(row=>row.url===current.href);if(found)return found;}
+   if(rows.length===1)return rows[0];
+   if(item.target==='news'){
+    let selected;try{selected=new URL(item.appUrl);}catch{}
+    const sourceId=selected?.searchParams.get('newsSource')||'';
+    if(sourceId||selected?.searchParams.get('url'))return rows.find(row=>row.sourceId===sourceId&&!!sourceId||row.newsSource?.url===selected.searchParams.get('url')&&row.newsSource?.mode===(selected.searchParams.get('mode')||'auto')&&row.newsSource?.categories===(selected.searchParams.get('categories')||'all'))||null;
+    return rows.length===1&&!item.appUrl?rows[0]:null;
+   }
+   if(item.target==='weather')return rows.find(row=>row.weatherVariant===weatherStyle(item))||null;
+
+   return rows.length===1?rows[0]:null;
+  }
+  async function resolveOutput(item){
+   if(item.type!=='app'||!Object.hasOwn(names,item.target))throw Error('Vyberte aplikaci Eduvize.');
+   let result=await outputChoices(item.target);result.check();
+   let selected=pickOutput(item,result.items,item.target==='school-systems'?await currentSchoolSystem():null);
+   if(!selected&&item.target==='day-progress'&&root.EduvizeKioskAutoOutputs){
+    const managed=await root.EduvizeKioskAutoOutputs.ensure('day-progress');
+    result=await outputChoices(item.target);result.check();
+    selected=result.items.find(row=>row.id===managed.id)||pickOutput(item,result.items);
+   }
+   if(!selected)throw Error(item.target==='school-systems'?'Pro systém a obsah uložený v aplikaci Školní informační systémy chybí publikovaný výstup. Uložte odkaz v její administraci.':result.items.length?'Vyberte zdroj aplikace pro tlačítko '+(item.label||names[item.target])+'.':'Aplikace '+names[item.target]+' zatím nemá publikovaný výstup. Uložte odkaz v její administraci.');
+   return selected;
+  }
+  function outputEditor(host,item,onChange){
+   if(item.type!=='app'||!Object.hasOwn(names,item.target)||['news','weather'].includes(item.target))return;
+   if(item.target==='documents'){
+    const note=document.createElement('p');note.className='edu-admin__hint kiosk-app-source-note';note.textContent='Kiosek zobrazí karty kategorií a dokumenty vybraného školního profilu.';host.append(note);return;
+   }
+   if(item.target==='gallery'){
+    const typeLabel=document.createElement('label'),type=document.createElement('select'),sourceLabel=document.createElement('label'),source=document.createElement('select'),note=document.createElement('p');
+    typeLabel.className=sourceLabel.className='edu-admin__field';typeLabel.textContent='Zdroj fotogalerie';sourceLabel.textContent='Album nebo webová galerie';
+    if(!['album','website'].includes(item.gallerySourceType))type.add(new Option('Všechna zveřejněná alba','all'));
+    type.add(new Option('Album uložené v Eduvizi','album'));type.add(new Option('Galerie na webu školy','website'));
+    type.value=item.gallerySourceType||'all';typeLabel.append(type);sourceLabel.append(source);
+    note.className='edu-admin__hint kiosk-app-source-note';note.setAttribute('role','status');host.append(typeLabel,sourceLabel,note);
+    let request=0;
+    const refresh=async()=>{
+     const current=++request,kind=type.value;sourceLabel.hidden=kind==='all';
+     if(kind==='all'){note.textContent='Tlačítko otevře výběr zveřejněných alb.';return;}
+     source.disabled=true;source.replaceChildren(new Option('Načítám zveřejněné galerie…',''));note.textContent='';
+     try{
+      const result=await galleryOutputs(kind);result.check();if(current!==request||!note.isConnected||item.target!=='gallery')return;
+      source.replaceChildren(new Option('Vyberte '+(kind==='album'?'album':'webovou galerii')+'…',''));
+      for(const row of result.items)source.add(new Option(row.sourceLabel,row.url));
+      const selected=pickOutput(item,result.items);if(selected){source.value=selected.url;if(item.appUrl!==selected.url){item.appUrl=selected.url;onChange();}}
+      source.disabled=!result.items.length;
+      note.textContent=result.items.length?'':'V aplikaci Fotogalerie zatím není zveřejněný výstup typu Kiosek pro tento zdroj.';
+     }catch(error){if(current===request&&note.isConnected)note.textContent='Zdroje se nepodařilo načíst: '+error.message;}
+    };
+    type.onchange=()=>{item.gallerySourceType=type.value==='all'?undefined:type.value;delete item.appUrl;onChange();void refresh();};
+    source.onchange=()=>{item.appUrl=source.value;onChange();};
+    void refresh();return;
+   }
+   if(item.target==='school-systems')schoolEditor(host,item,onChange);
+   const appId=item.target,label=document.createElement('label'),select=document.createElement('select'),note=document.createElement('p');
+   label.className='edu-admin__field';label.textContent='Zdroj';label.hidden=true;label.style.display='none';
+   note.className='edu-admin__hint kiosk-app-source-note';note.setAttribute('role','status');note.textContent='Načítám zdroje…';
+   select.disabled=true;label.append(select);host.append(note,label);
+   void outputChoices(appId).then(async result=>{
+    result.check();if(item.target!==appId||!note.isConnected)return;
+    if(appId==='day-progress'||appId==='school-calendar'){
+     const chosen=pickOutput(item,result.items);
+     if(chosen&&item.appUrl!==chosen.url){item.appUrl=chosen.url;onChange();}
+     note.textContent=chosen?'Použije se aktuální výstup aplikace.':appId==='day-progress'?'Kiosek připraví výstup Průběhu dne z uloženého nastavení aplikace.':'Ve Školním kalendáři zatím není publikovaný výstup typu Kiosek.';
+     return;
+    }
+    if(appId==='transport'){
+     const chosen=pickOutput(item,result.items);
+     if(chosen&&item.appUrl!==chosen.url){item.appUrl=chosen.url;onChange();}
+     note.textContent=chosen?'Jízdní řády použijí aktuální výstup aplikace.':'V Jízdních řádech zatím není publikovaný výstup.';
+     return;
+    }
+    select.replaceChildren(new Option('Vyberte zdroj…',''));
+    for(const row of result.items)select.add(new Option(row.sourceLabel,row.url));
+    const chosen=pickOutput(item,result.items,appId==='school-systems'?await currentSchoolSystem():null);
+    if(item.target!==appId||!note.isConnected)return;
+    if(chosen){select.value=chosen.url;if(item.appUrl!==chosen.url){item.appUrl=chosen.url;onChange();}}
+    else if(appId==='school-systems'&&item.appUrl){delete item.appUrl;onChange();}
+    select.disabled=appId==='school-systems'||result.items.length<2;
+    label.hidden=appId==='school-systems'||result.items.length<2;label.style.display=label.hidden?'none':'';
+    if(appId==='school-systems')note.textContent=chosen?'Použije se výstup pro systém a obsah uložený v aplikaci Školní informační systémy.':'Pro aktuální nastavení školního systému chybí publikovaný výstup. Uložte odkaz v aplikaci Školní informační systémy.';
+    else if(result.items.length===1)note.textContent='Zdroj aplikace je přiřazen automaticky.';
+    else if(result.items.length)note.textContent='Vyberte zdroj, který se zobrazí v kiosku.';
+    else note.textContent='V aplikaci zatím není publikovaný žádný výstup. Otevřete její administraci a uložte odkaz.';
+    select.onchange=()=>{const row=result.items.find(entry=>entry.url===select.value);if(!row)return;item.appUrl=row.url;onChange();};
+   }).catch(error=>{if(note.isConnected)note.textContent='Zdroje se nepodařilo načíst: '+error.message;});
+  }
+  root.EduvizeKioskApps = Object.freeze({urls, names, schoolViews, schoolProviders, schoolSettings, setSchoolSetting, schoolEditor, outputEditor, outputChoices, galleryOutputs, resolveOutput, canonicalOutput, selectApp, buttonKey, weatherText, setWeatherText, identify, normalize, weatherStyle, setWeatherStyle, resolve:resolveForOutput, resolveForOpen, isImageViewer, imageSource, refreshUrl, version});
 })(window);
 
 
+/* Materialize an app's saved configuration for Kiosk through the shared output registry. */
+(function(root){'use strict';
+ const ID=/^[a-f0-9]{32}$/;
+ const canonical=value=>JSON.stringify(value,(_,part)=>part&&typeof part==='object'&&!Array.isArray(part)?Object.fromEntries(Object.keys(part).sort().map(key=>[key,part[key]])):part);
+ async function key(parts){
+  const bytes=new TextEncoder().encode(JSON.stringify(['eduvize-kiosk-managed-output-v1',root.location.origin,...parts]));
+  const digest=await root.crypto.subtle.digest('SHA-256',bytes);
+  return [...new Uint8Array(digest)].map(n=>n.toString(16).padStart(2,'0')).join('').slice(0,32);
+ }
+ async function savedDraft(appId,profileId){
+  const profile=await root.EduvizeProfiles.request('/'+profileId,{fresh:true});
+  if(profile?.id!==profileId)throw Error('Uložený školní profil se změnil.');
+  const saved=profile.apps?.[appId]?.config;
+  if(!saved||saved.empty===true)throw Error('V aplikaci '+appId+' nejprve uložte nastavení školy.');
+  if(appId==='day-progress'){
+   const slot=root.EduvizeOutputActions.canonicalSlot;
+   let draft;
+   if(saved.schemaVersion===2){
+    const module=await import('/prubeh-dne/saved-clock-settings.js');
+    draft=module.draftFromSavedClock(saved,slot);
+   }else if(saved.schemaVersion===1){
+    const module=await import('/prubeh-dne/saved-day-settings.js');
+    draft=module.draftFromSaved(saved.data,slot);
+   }else throw Error('Nastavení Průběhu dne má neznámou verzi.');
+   return draft;
+  }
+  throw Error('Aplikace nepodporuje automatickou přípravu výstupu.');
+ }
+ async function ensure(appId){
+  if(appId!=='day-progress')throw Error('Automatická příprava této aplikace není dostupná.');
+  const auth=root.EduvizeAdminAuth;await auth.ready;
+  const initial=auth.status(),profileId=initial.profileId,schoolId=initial.schoolId;
+  if(!initial.connected||!schoolId||!ID.test(profileId||'')||!auth.getToken('configurations'))throw Error('Nejprve vyberte uložený profil školy.');
+  const valid=()=>{const state=auth.status();return state.connected&&state.schoolId===schoolId&&state.profileId===profileId&&!!auth.getToken('configurations');};
+  const check=()=>{if(!valid())throw Error('Školní profil se během přípravy změnil.');};
+  const lock='eduvize-kiosk-managed:'+schoolId+':'+profileId+':'+appId;
+  if(!root.navigator?.locks)throw Error('Pro bezpečné vytvoření výstupu je potřeba aktuální prohlížeč.');
+  return root.navigator.locks.request(lock,{mode:'exclusive'},async()=>{
+   check();const draft=await savedDraft(appId,profileId);check();
+   const client=root.EduvizeOutputClient.create({getAuthorization:async()=>{check();return 'Bearer '+auth.getToken('configurations');}});
+   const assemblyKey=await key([schoolId,profileId,appId,'assembly']);
+   const outputKey=await key([schoolId,profileId,appId,'output']);
+   let slot=await client.lookupOutputSlot({appId,profileId,assemblyKey});check();
+   if(!slot?.assemblyId){
+    await client.createAssembly({schemaVersion:1,appId,profileId},assemblyKey);check();
+    slot=await client.lookupOutputSlot({appId,profileId,assemblyKey});check();
+   }
+   if(!ID.test(slot?.assemblyId||''))throw Error('Přiřazení výstupu není dostupné.');
+   let record=slot.output;
+   if(!record){
+    try{record=await client.createOutput({schemaVersion:1,appId,profileId,assemblyId:slot.assemblyId,draft,...(slot.generation?{slotGeneration:slot.generation}:{})},outputKey);}
+    catch(error){if(error.status!==409)throw error;slot=await client.lookupOutputSlot({appId,profileId,assemblyKey});record=slot.output;if(!record)throw error;}
+    check();
+   }
+   if(!ID.test(record?.id||'')||record.profileId!==profileId||record.appId!==appId||record.assemblyId!==slot.assemblyId||record.state==='deleted'||record.state==='revoked')throw Error('Výstup nepatří vybrané škole.');
+   const latest=await client.getOutput(record.id);check();
+   if(latest.id!==record.id||latest.profileId!==profileId||latest.appId!==appId||latest.assemblyId!==slot.assemblyId)throw Error('Výstup se během přípravy změnil.');
+   record=latest;
+   if(canonical(record.draft)!==canonical(draft)){
+    record=await client.saveDraft(record.id,{expectedRevision:record.revision,draft},client.newOperation());check();
+   }
+   if(record.state!=='published'||record.publishedRevision!==record.revision){
+    record=await client.publishOutput(record.id,{expectedRevision:record.revision},client.newOperation());check();
+   }
+   if(record.state!=='published')throw Error('Publikaci Průběhu dne se nepodařilo potvrdit.');
+   return {id:record.id,url:root.location.origin+'/o/'+record.id};
+  });
+ }
+ root.EduvizeKioskAutoOutputs=Object.freeze({ensure});
+})(window);

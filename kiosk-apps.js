@@ -306,6 +306,13 @@
    return rows.length===1?rows[0]:null;
   }
   function pickPublished(item,result,schoolSystem){
+   // Documents have no source selector. Their published payload contains a
+   // prepared media list, so its sourceKey differs from the saved draft and
+   // cannot be used to match Web/NSP and Kiosk publications.
+   if(item.target==='documents'){
+    const kiosk=result.allItems.filter(row=>row.mode==='kiosk').sort(preferredOutput).at(-1);
+    if(kiosk)return kiosk;
+   }
    const current=canonicalOutput(item.appUrl);
    if(current){
     const source=result.allItems.find(row=>row.url===current.href);

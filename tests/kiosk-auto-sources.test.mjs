@@ -28,4 +28,13 @@ assert.equal(created.length,1);
 assert.equal(created[0].draft.presentation.mode,'kiosk');
 assert.equal(created[0].draft.payload.url,'https://example.org/rss');
 assert.equal(sourceRecord.draft.presentation.mode,'web');
+const documentsNsp='5'.repeat(32),documentsKiosk='6'.repeat(32);
+client.listOutputs=async()=>({items:[
+ {schemaVersion:1,id:documentsNsp,appId:'documents',profileId:profile,state:'published',archived:false,url:origin+'/o/'+documentsNsp,publishedRevision:1,publishedAt:'2026-12-04T08:00:00Z'},
+ {schemaVersion:1,id:documentsKiosk,appId:'documents',profileId:profile,state:'published',archived:false,url:origin+'/o/'+documentsKiosk,publishedRevision:1,publishedAt:'2026-12-03T08:00:00Z'}
+],nextCursor:null});
+client.getPublicOutput=async id=>({schemaVersion:1,id,appId:'documents',publishedRevision:1,presentation:{mode:id===documentsKiosk?'kiosk':'nsp'},payload:id===documentsKiosk?{videoSound:false,items:[{id:'a'}]}:{selection:'visible-library',videoSound:false}});
+const documents=await context.EduvizeKioskApps.resolveOutput({type:'app',target:'documents',appUrl:origin+'/o/'+documentsNsp});
+assert.equal(documents.id,documentsKiosk);
+assert.equal(created.length,1);
 console.log('Kiosk reused the published news source and left its Web publication unchanged.');

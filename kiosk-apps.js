@@ -280,6 +280,9 @@
    return {provider:values.provider,view:values.view};
   }
   function pickOutput(item,rows,schoolSystem){
+   // A Kiosk button can embed only a Kiosk publication. The output list also
+   // contains Web and NSP publications for the same application.
+   rows=rows.filter(row=>row.mode==='kiosk');
    if(item.target==='gallery'&&['album','website'].includes(item.gallerySourceType)){
     const choices=rows.filter(row=>row.mode==='kiosk'&&row.galleryVariant===item.gallerySourceType);
     const current=canonicalOutput(item.appUrl);
@@ -304,13 +307,15 @@
   async function resolveOutput(item){
    if(item.type!=='app'||!Object.hasOwn(names,item.target))throw Error('Vyberte aplikaci Eduvize.');
    let result=await outputChoices(item.target);result.check();
-   let selected=pickOutput(item,result.items,item.target==='school-systems'?await currentSchoolSystem():null);
+   let kioskRows=result.items.filter(row=>row.mode==='kiosk');
+   let selected=pickOutput(item,kioskRows,item.target==='school-systems'?await currentSchoolSystem():null);
    if(!selected&&item.target==='day-progress'&&root.EduvizeKioskAutoOutputs){
     const managed=await root.EduvizeKioskAutoOutputs.ensure('day-progress');
     result=await outputChoices(item.target);result.check();
-    selected=result.items.find(row=>row.id===managed.id)||pickOutput(item,result.items);
+    kioskRows=result.items.filter(row=>row.mode==='kiosk');
+    selected=kioskRows.find(row=>row.id===managed.id)||pickOutput(item,kioskRows);
    }
-   if(!selected)throw Error(item.target==='school-systems'?'Pro systém a obsah uložený v aplikaci Školní informační systémy chybí publikovaný výstup. Uložte odkaz v její administraci.':result.items.length?'Vyberte zdroj aplikace pro tlačítko '+(item.label||names[item.target])+'.':'Aplikace '+names[item.target]+' zatím nemá publikovaný výstup. Uložte odkaz v její administraci.');
+   if(!selected)throw Error(item.target==='school-systems'?'Pro systém a obsah uložený v aplikaci Školní informační systémy chybí publikovaný výstup typu Kiosek. Uložte odkaz v její administraci.':kioskRows.length?'Vyberte zdroj aplikace pro tlačítko '+(item.label||names[item.target])+'.':'Aplikace '+names[item.target]+' zatím nemá publikovaný výstup typu Kiosek. Uložte odkaz v její administraci.');
    return selected;
   }
   function outputEditor(host,item,onChange){
@@ -350,31 +355,32 @@
    select.disabled=true;label.append(select);host.append(note,label);
    void outputChoices(appId).then(async result=>{
     result.check();if(item.target!==appId||!note.isConnected)return;
+    const kioskRows=result.items.filter(row=>row.mode==='kiosk');
     if(appId==='day-progress'||appId==='school-calendar'){
-     const chosen=pickOutput(item,result.items);
+     const chosen=pickOutput(item,kioskRows);
      if(chosen&&item.appUrl!==chosen.url){item.appUrl=chosen.url;onChange();}
      note.textContent=chosen?'Použije se aktuální výstup aplikace.':appId==='day-progress'?'Kiosek připraví výstup Průběhu dne z uloženého nastavení aplikace.':'Ve Školním kalendáři zatím není publikovaný výstup typu Kiosek.';
      return;
     }
     if(appId==='transport'){
-     const chosen=pickOutput(item,result.items);
+     const chosen=pickOutput(item,kioskRows);
      if(chosen&&item.appUrl!==chosen.url){item.appUrl=chosen.url;onChange();}
      note.textContent=chosen?'Jízdní řády použijí aktuální výstup aplikace.':'V Jízdních řádech zatím není publikovaný výstup.';
      return;
     }
     select.replaceChildren(new Option('Vyberte zdroj…',''));
-    for(const row of result.items)select.add(new Option(row.sourceLabel,row.url));
-    const chosen=pickOutput(item,result.items,appId==='school-systems'?await currentSchoolSystem():null);
+    for(const row of kioskRows)select.add(new Option(row.sourceLabel,row.url));
+    const chosen=pickOutput(item,kioskRows,appId==='school-systems'?await currentSchoolSystem():null);
     if(item.target!==appId||!note.isConnected)return;
     if(chosen){select.value=chosen.url;if(item.appUrl!==chosen.url){item.appUrl=chosen.url;onChange();}}
     else if(appId==='school-systems'&&item.appUrl){delete item.appUrl;onChange();}
-    select.disabled=appId==='school-systems'||result.items.length<2;
-    label.hidden=appId==='school-systems'||result.items.length<2;label.style.display=label.hidden?'none':'';
+    select.disabled=appId==='school-systems'||kioskRows.length<2;
+    label.hidden=appId==='school-systems'||kioskRows.length<2;label.style.display=label.hidden?'none':'';
     if(appId==='school-systems')note.textContent=chosen?'Použije se výstup pro systém a obsah uložený v aplikaci Školní informační systémy.':'Pro aktuální nastavení školního systému chybí publikovaný výstup. Uložte odkaz v aplikaci Školní informační systémy.';
-    else if(result.items.length===1)note.textContent='Zdroj aplikace je přiřazen automaticky.';
-    else if(result.items.length)note.textContent='Vyberte zdroj, který se zobrazí v kiosku.';
-    else note.textContent='V aplikaci zatím není publikovaný žádný výstup. Otevřete její administraci a uložte odkaz.';
-    select.onchange=()=>{const row=result.items.find(entry=>entry.url===select.value);if(!row)return;item.appUrl=row.url;onChange();};
+    else if(kioskRows.length===1)note.textContent='Zdroj aplikace je přiřazen automaticky.';
+    else if(kioskRows.length)note.textContent='Vyberte zdroj, který se zobrazí v kiosku.';
+    else note.textContent='V aplikaci zatím není publikovaný výstup typu Kiosek. Otevřete její administraci a uložte odkaz.';
+    select.onchange=()=>{const row=kioskRows.find(entry=>entry.url===select.value);if(!row)return;item.appUrl=row.url;onChange();};
    }).catch(error=>{if(note.isConnected)note.textContent='Zdroje se nepodařilo načíst: '+error.message;});
   }
   root.EduvizeKioskApps = Object.freeze({urls, names, schoolViews, schoolProviders, schoolSettings, setSchoolSetting, schoolEditor, outputEditor, outputChoices, galleryOutputs, resolveOutput, canonicalOutput, selectApp, buttonKey, weatherText, setWeatherText, identify, normalize, weatherStyle, setWeatherStyle, resolve:resolveForOutput, resolveForOpen, isImageViewer, imageSource, refreshUrl, version});

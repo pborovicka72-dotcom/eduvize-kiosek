@@ -16,6 +16,7 @@
     news: (location.origin+"/aktuality/?display=1&v=20261101-all-align-9")
   });
   const names=Object.freeze({gallery:'Fotogalerie','school-calendar':'Školní kalendář','day-progress':'Průběh dne',menu:'Jídelníček','school-systems':'Školní informační systémy',weather:'Počasí',holidays:'Svátky a jmeniny',transport:'Jízdní řády',wisdom:'Moudrost dne',documents:'Dokumenty školy',news:'Aktuality školy'});
+  function draftPlaceholder(item){return ['app','document','image','url'].includes(item?.type)&&String(item.label||'').trim()==='Nové tlačítko'&&['','https://'].includes(String(item.target||'').trim());}
   function selectApp(item,app){if(!urls[app])return;item.type='app';item.target=app;item.label=names[app];delete item.appUrl;delete item.schoolView;if(app==='gallery')item.gallerySourceType='album';else delete item.gallerySourceType;}
 
   const schoolViews=Object.freeze({overview:'Školní přehled',teacher_overview:'Přehled učitelů',timetable:'Rozvrhy tříd · aktuální',permanent:'Rozvrhy tříd · stálé',teacher_timetable:'Rozvrhy učitelů · aktuální',teacher_permanent:'Rozvrhy učitelů · stálé',changes:'Suplování',staffchanges:'Náhrady učitelů',guards:'Změny dozorů',events:'Události',notices:'Oznámení',substitution_overview:'Přehled suplování'});
@@ -417,7 +418,7 @@
     select.onchange=()=>{const row=availableRows.find(entry=>entry.url===select.value);if(!row)return;item.appUrl=row.url;onChange();};
    }).catch(error=>{if(note.isConnected)note.textContent='Zdroje se nepodařilo načíst: '+error.message;});
   }
-  root.EduvizeKioskApps = Object.freeze({urls, names, schoolViews, schoolProviders, schoolSettings, setSchoolSetting, schoolEditor, outputEditor, outputChoices, galleryOutputs, resolveOutput, canonicalOutput, selectApp, buttonKey, weatherText, setWeatherText, identify, normalize, weatherStyle, setWeatherStyle, resolve:resolveForOutput, resolveForOpen, isImageViewer, imageSource, refreshUrl, version});
+  root.EduvizeKioskApps = Object.freeze({urls, names, schoolViews, schoolProviders, schoolSettings, setSchoolSetting, schoolEditor, outputEditor, outputChoices, galleryOutputs, resolveOutput, canonicalOutput, selectApp, buttonKey, draftPlaceholder, weatherText, setWeatherText, identify, normalize, weatherStyle, setWeatherStyle, resolve:resolveForOutput, resolveForOpen, isImageViewer, imageSource, refreshUrl, version});
 })(window);
 
 

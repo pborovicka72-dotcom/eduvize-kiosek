@@ -324,6 +324,12 @@
    if(item.type!=='app'||!Object.hasOwn(names,item.target))throw Error('Vyberte aplikaci Eduvize.');
    let result=await outputChoices(item.target);result.check();
    let selected=pickPublished(item,result,item.target==='school-systems'?await currentSchoolSystem():null);
+   if(!selected&&item.target==='holidays'&&!result.items.length){
+    const prepared=await root.EduvizeKioskAutoOutputs.ensure('holidays');
+    result=await outputChoices('holidays');result.check();
+    selected=result.allItems.find(row=>row.id===prepared.id)||null;
+    if(!selected||selected.mode!=='kiosk')throw Error('Publikovaný výstup Svátků se nepodařilo ověřit.');
+   }
    // The saved Day clock binds its publication to the saved presentation.
    // A second Kiosk publication cannot be derived from an NSP/Web setting;
    // the parent Kiosk runtime supports those published child modes directly.
@@ -426,10 +432,17 @@
    }else throw Error('Nastavení Průběhu dne má neznámou verzi.');
    return draft;
   }
+  if(appId==='holidays'){
+   if(saved.schemaVersion!==1||!saved.presentation)throw Error('Ve Svátcích a jmeninách nejprve uložte nastavení výstupu.');
+   if(!root.EduvizeHolidaysOutputSettings?.payload)await import('/eduvize-svatky/output-settings.js');
+   const payload=root.EduvizeHolidaysOutputSettings?.payload(saved);
+   if(!payload)throw Error('Uložené nastavení Svátků není platné.');
+   return {schemaVersion:1,payloadVersion:1,payload,presentation:{mode:'kiosk',geometry:{registryId:'kiosk-viewport',registryVersion:1,orientation:'landscape',layoutId:null,segmentId:null,width:1920,height:1080},interaction:'interactive',kioskLayout:'menu'}};
+  }
   throw Error('Aplikace nepodporuje automatickou přípravu výstupu.');
  }
  async function ensure(appId,source=null){
-  if(appId!=='day-progress'&&!source)throw Error('Nejprve vyberte zveřejněný výstup aplikace.');
+  if(!['day-progress','holidays'].includes(appId)&&!source)throw Error('Nejprve vyberte zveřejněný výstup aplikace.');
   const auth=root.EduvizeAdminAuth;await auth.ready;
   const initial=auth.status(),profileId=initial.profileId,schoolId=initial.schoolId;
   if(!initial.connected||!schoolId||!ID.test(profileId||'')||!auth.getToken('configurations'))throw Error('Nejprve vyberte uložený profil školy.');

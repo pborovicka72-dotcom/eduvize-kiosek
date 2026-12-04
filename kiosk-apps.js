@@ -324,11 +324,11 @@
    if(item.type!=='app'||!Object.hasOwn(names,item.target))throw Error('Vyberte aplikaci Eduvize.');
    let result=await outputChoices(item.target);result.check();
    let selected=pickPublished(item,result,item.target==='school-systems'?await currentSchoolSystem():null);
-   if(!selected&&item.target==='holidays'&&!result.items.length){
-    const prepared=await root.EduvizeKioskAutoOutputs.ensure('holidays');
-    result=await outputChoices('holidays');result.check();
+   if(!selected&&!result.items.length&&root.EduvizeKioskAutoOutputs.savedApps.includes(item.target)){
+    const prepared=await root.EduvizeKioskAutoOutputs.ensure(item.target);
+    result=await outputChoices(item.target);result.check();
     selected=result.allItems.find(row=>row.id===prepared.id)||null;
-    if(!selected||selected.mode!=='kiosk')throw Error('Publikovaný výstup Svátků se nepodařilo ověřit.');
+    if(!selected||selected.mode!=='kiosk'&&!(item.target==='day-progress'&&['nsp','web'].includes(selected.mode)))throw Error('Publikovaný výstup aplikace '+names[item.target]+' se nepodařilo ověřit.');
    }
    // The saved Day clock binds its publication to the saved presentation.
    // A second Kiosk publication cannot be derived from an NSP/Web setting;
@@ -378,7 +378,7 @@
     if(appId==='day-progress'||appId==='school-calendar'){
      const chosen=pickPublished(item,result);
      if(chosen&&item.appUrl!==chosen.url){item.appUrl=chosen.url;onChange();}
-     note.textContent=chosen?'Kiosek použije aktuální zveřejněný obsah aplikace.':appId==='day-progress'?'Kiosek připraví výstup Průběhu dne z uloženého nastavení aplikace.':'Ve Školním kalendáři zatím není publikovaný výstup.';
+     note.textContent=chosen?'Kiosek použije aktuální zveřejněný obsah aplikace.':'Kiosek připraví výstup z uloženého nastavení aplikace.';
      return;
     }
     if(appId==='transport'){
@@ -398,7 +398,7 @@
     if(appId==='school-systems')note.textContent=chosen?'Použije se výstup pro systém a obsah uložený v aplikaci Školní informační systémy.':'Pro aktuální nastavení školního systému chybí publikovaný výstup. Uložte odkaz v aplikaci Školní informační systémy.';
     else if(availableRows.length===1)note.textContent='Zdroj aplikace je přiřazen automaticky.';
     else if(availableRows.length)note.textContent='Vyberte zdroj, který se zobrazí v kiosku.';
-    else note.textContent='V aplikaci zatím není publikovaný výstup. Otevřete její administraci a uložte odkaz.';
+    else note.textContent=root.EduvizeKioskAutoOutputs.savedApps.includes(appId)?'Kiosek připraví výstup z uloženého nastavení aplikace.':'V aplikaci zatím není publikovaný výstup. Otevřete její administraci a uložte odkaz.';
     select.onchange=()=>{const row=availableRows.find(entry=>entry.url===select.value);if(!row)return;item.appUrl=row.url;onChange();};
    }).catch(error=>{if(note.isConnected)note.textContent='Zdroje se nepodařilo načíst: '+error.message;});
   }
@@ -409,6 +409,8 @@
 /* Materialize an app's saved configuration for Kiosk through the shared output registry. */
 (function(root){'use strict';
  const ID=/^[a-f0-9]{32}$/;
+ const savedApps=Object.freeze(['holidays','school-calendar','menu','transport','weather','wisdom','news','school-systems','documents','day-progress']);
+ const kioskPresentation=()=>({mode:'kiosk',geometry:{registryId:'kiosk-viewport',registryVersion:1,orientation:'landscape',layoutId:null,segmentId:null,width:1920,height:1080},interaction:'interactive',kioskLayout:'menu'});
  const canonical=value=>JSON.stringify(value,(_,part)=>part&&typeof part==='object'&&!Array.isArray(part)?Object.fromEntries(Object.keys(part).sort().map(key=>[key,part[key]])):part);
  async function key(parts){
   const bytes=new TextEncoder().encode(JSON.stringify(['eduvize-kiosk-managed-output-v1',root.location.origin,...parts]));
@@ -437,12 +439,44 @@
    if(!root.EduvizeHolidaysOutputSettings?.payload)await import('/eduvize-svatky/output-settings.js');
    const payload=root.EduvizeHolidaysOutputSettings?.payload(saved);
    if(!payload)throw Error('Uložené nastavení Svátků není platné.');
-   return {schemaVersion:1,payloadVersion:1,payload,presentation:{mode:'kiosk',geometry:{registryId:'kiosk-viewport',registryVersion:1,orientation:'landscape',layoutId:null,segmentId:null,width:1920,height:1080},interaction:'interactive',kioskLayout:'menu'}};
+   return {schemaVersion:1,payloadVersion:1,payload,presentation:kioskPresentation()};
   }
-  throw Error('Aplikace nepodporuje automatickou přípravu výstupu.');
+  if(saved.schemaVersion!==1||!saved.presentation)throw Error('V aplikaci '+appId+' nejprve uložte nastavení výstupu.');
+  let draft;
+  if(appId==='school-calendar'){
+   if(!root.EduvizeCalendarSettings)await import('/eduvize-skolni-kalendar/settings.js');
+   if(!root.EduvizeCalendarOutput?.draft)await import('/eduvize-skolni-kalendar/calendar-output.js');
+   draft=root.EduvizeCalendarOutput.draft({...saved,values:{...saved.values,viewMode:'kiosk'}},kioskPresentation());
+  }else if(appId==='menu'){
+   if(!root.EduvizeMenuOutputSettings?.payload)await import('/jidelnicek/menu-output-settings.js');
+   draft={schemaVersion:1,payloadVersion:1,payload:root.EduvizeMenuOutputSettings.payload(root.EduvizeMenuOutputSettings.native(saved))};
+  }else if(appId==='weather'){
+   if(!root.EduvizeWeatherOutputDraft?.build)await import('/pocasi/static/weather-output-draft.js');
+   draft=root.EduvizeWeatherOutputDraft.build(saved);
+  }else if(appId==='wisdom'){
+   if(!root.EduvizeWisdomSettings?.validate)await import('/eduvize-moudrost-dne/assets/settings.js');
+   if(!root.EduvizeWisdomOutputAdapter?.fromSaved)await import('/eduvize-moudrost-dne/assets/output-adapter.js');
+   draft=await root.EduvizeWisdomOutputAdapter.fromSaved(saved,saved.presentation);
+  }else if(appId==='news'){
+   if(!root.EduvizeNewsOutputActions?.draftFromSaved)await import('/eduvize-aktuality/news-output-actions.js');
+   draft=root.EduvizeNewsOutputActions.draftFromSaved(saved);
+  }else if(appId==='school-systems'){
+   const payload=root.EduvizeKioskSavedSIS?.payload||(await import('/skolni-systemy/sis-output-settings.js')).payload;
+   draft={schemaVersion:1,payloadVersion:1,payload:payload(saved)};
+  }else if(appId==='documents'){
+   if(!root.EduvizeDocumentsOutputAdapter?.draft)await import('/eduvize-dokumenty/documents-output-adapter.js');
+   draft=root.EduvizeDocumentsOutputAdapter.draft(saved,saved.presentation);
+  }else if(appId==='transport'){
+   const v=saved.values||{},stops=structuredClone(saved.stops||[]),types=structuredClone(saved.types||[]);
+   const minutes=Number(v.minutes),pageSeconds=Number(v.pageSeconds),limit=v.limitMode==='auto'||v.limit==='auto'?0:Number(v.limit);
+   if(!['pid','cz_gtfs'].includes(saved.source)||!Array.isArray(stops)||!stops.length||stops.length>20||new Set(stops).size!==stops.length||stops.some(s=>typeof s!=='string'||!s.trim()||s!==s.trim()||s.length>100||s.includes('|'))||!Array.isArray(types)||!types.length||new Set(types).size!==types.length||types.some(t=>!['bus','tram','metro','train','ferry','funicular'].includes(t))||!Number.isInteger(minutes)||minutes<1||minutes>720||!Number.isInteger(pageSeconds)||pageSeconds<3||pageSeconds>120||!Number.isInteger(limit)||limit<0||limit>200||limit===0&&v.limitMode!=='auto'&&v.limit!=='auto')throw Error('Uložené nastavení Jízdních řádů není platné.');
+   draft={schemaVersion:1,payloadVersion:1,payload:{source:saved.source,stops,types,minutes,pageSeconds,limit}};
+  }
+  if(draft?.schemaVersion!==1||draft?.payloadVersion!==1||!draft.payload)throw Error('Uložené nastavení aplikace '+appId+' nelze použít.');
+  return {...draft,presentation:kioskPresentation()};
  }
  async function ensure(appId,source=null){
-  if(!['day-progress','holidays'].includes(appId)&&!source)throw Error('Nejprve vyberte zveřejněný výstup aplikace.');
+  if(!savedApps.includes(appId)&&!source)throw Error('Nejprve vyberte zveřejněný výstup aplikace.');
   const auth=root.EduvizeAdminAuth;await auth.ready;
   const initial=auth.status(),profileId=initial.profileId,schoolId=initial.schoolId;
   if(!initial.connected||!schoolId||!ID.test(profileId||'')||!auth.getToken('configurations'))throw Error('Nejprve vyberte uložený profil školy.');
@@ -492,5 +526,5 @@
    return {id:record.id,url:root.location.origin+'/o/'+record.id};
   });
  }
- root.EduvizeKioskAutoOutputs=Object.freeze({ensure});
+ root.EduvizeKioskAutoOutputs=Object.freeze({ensure,savedApps});
 })(window);

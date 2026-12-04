@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+const profileId='1'.repeat(32);
+let compiled=0, identityLoads=0;
+const config={schemaVersion:1,data:{outputType:'web',pages:[{id:'home',buttons:[]}]}};
+const auth={ready:Promise.resolve(),status:()=>({connected:true,schoolId:'school',profileId}),getToken:()=> 'token'};
+const root={location:{origin:'https://test.skola.eduvize.cz'},EduvizeAdminAuth:auth,EduvizeProfiles:{statusFor:()=>null},EduvizeOutputClient:{create:()=>({})},EduvizeSavedOutputSettings:{create:()=>({load:async()=>{identityLoads++;return {config:{}};}})},EduvizeKioskWeather:{projectSchool:data=>data},EduvizeKioskNativeDraft:{compile:async()=>{compiled++;return {presentation:{mode:'web',geometry:null},payload:{pages:[]}};}},EduvizeOutputActions:{canonicalSlot:p=>JSON.stringify([p.mode,p.geometry]),mount:({draft})=>({withSavedCommit:async commit=>draft({savedCommit:await commit()})})},structuredClone,JSON,Number,URL,setTimeout};
+root.window=root;
+vm.runInNewContext(fs.readFileSync(new URL('../kiosk-native-admin.js',import.meta.url),'utf8'),root);
+const openButton={removeAttribute(){},setAttribute(){},addEventListener(){}};
+const adapter={read:()=>structuredClone(config)};
+await root.EduvizeKioskNativeAdmin.mount({presentation:()=>({mode:'web',geometry:null}),elements:{copyButton:{},openButton,status:{}},profileAdapter:adapter});
+const saved=()=>({appId:'kiosk',profileId,revision:1,config:structuredClone(config)});
+await adapter.outputActions.withSavedCommit(saved);
+assert.equal(compiled,1,'confirmed unchanged save reuses the validated draft');
+assert.equal(identityLoads,1);
+await adapter.outputActions.withSavedCommit(async()=>{const result=saved();result.config.data.title='Changed during save';return result;});
+assert.equal(compiled,3,'a changed confirmed config is compiled again');
+assert.equal(identityLoads,3);
+console.log('Kiosk save compiles once when the confirmed settings match its preflight.');

@@ -7,11 +7,15 @@ async function mount(options){
  if(!root.EduvizeProfiles)await new Promise(resolve=>{const ready=()=>{if(root.EduvizeProfiles)resolve();else setTimeout(ready,100);};ready();});
  const context=()=>{if(root.EduvizeAdminAuth!==auth)throw Error('Přihlašovací relace se změnila. Obnovte konfiguraci.');const s=auth.status();if(!s.connected||!s.schoolId||!(/^[a-f0-9]{32}$/).test(s.profileId||'')||!auth.getToken('configurations'))throw Error('Vyberte ověřený školní profil.');return {schoolId:s.schoolId,profileId:s.profileId,appId:'kiosk',presentation:options.presentation()};};
  const client=root.EduvizeOutputClient.create({origin:location.origin,getAuthorization:()=>{context();return 'Bearer '+auth.getToken('configurations');}}),reader=root.EduvizeSavedOutputSettings.create({auth,profiles:root.EduvizeProfiles});
+ let validatedSave=null;
  async function draft({savedCommit=null,purpose=null}={}){
   const before=context(),token=auth.getToken('configurations');let saved;
   if(savedCommit){if(savedCommit.appId!=='kiosk'||savedCommit.profileId!==before.profileId||!Number.isSafeInteger(savedCommit.revision))throw Error('Neplatné potvrzení uložené konfigurace.');saved=structuredClone(savedCommit.config);}
   else saved=(await reader.load(before)).config;
   const same=()=>{const c=context();if(c.schoolId!==before.schoolId||c.profileId!==before.profileId||auth.getToken('configurations')!==token)throw Error('Přihlášení nebo profil se změnily.');return c;};same();
+  if(savedCommit&&validatedSave&&validatedSave.schoolId===before.schoolId&&validatedSave.profileId===before.profileId&&validatedSave.token===token&&validatedSave.config===JSON.stringify(saved)&&validatedSave.slot===root.EduvizeOutputActions.canonicalSlot(before.presentation)){
+   const dto=structuredClone(validatedSave.dto);validatedSave=null;return dto;
+  }
   // Reuse the deployed inheritance rule on confirmed cloud school identity only.
   // Missing identity is optional; explicit empty Kiosk fields stay empty.
   try{const identity=await reader.load({...before,appId:'school-identity'});same();saved={...saved,data:root.EduvizeKioskWeather.projectSchool(saved.data,identity.config)};}catch(error){same();if(error.code!=='SETTINGS_REQUIRED')throw error;}
@@ -28,9 +32,11 @@ async function mount(options){
  // A missing child source must leave the edited settings unsaved, with its own
  // actionable message, instead of reporting a partial publication afterwards.
  options.profileAdapter.outputActions=Object.freeze({...mounted,withSavedCommit:async commit=>{
-  const c=context(),config=structuredClone(options.profileAdapter.read());
-  await draft({savedCommit:{appId:'kiosk',profileId:c.profileId,revision:0,config}});
-  return mounted.withSavedCommit(commit);
+  const c=context(),token=auth.getToken('configurations'),config=structuredClone(options.profileAdapter.read());
+  validatedSave=null;
+  const dto=await draft({savedCommit:{appId:'kiosk',profileId:c.profileId,revision:0,config}});
+  validatedSave={schoolId:c.schoolId,profileId:c.profileId,token,config:JSON.stringify(config),slot:root.EduvizeOutputActions.canonicalSlot(c.presentation),dto:structuredClone(dto)};
+  try{return await mounted.withSavedCommit(commit);}finally{validatedSave=null;}
  }});
  root.EduvizeProfiles.statusFor?.('kiosk')?.useResult(elements.status);
  elements.copyButton.disabled=false;elements.openButton.removeAttribute('aria-disabled');

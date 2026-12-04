@@ -64,7 +64,9 @@ async function compile(saved,presentation,{origin,context,client,resolveExternal
     if(!m)reject('Zdroj aplikace '+b.target+' není dostupný.');
     const record=await client.getOutput(m[1]);unchanged();
     if(record.id!==m[1]||record.appId!==b.target||record.profileId!==scope.profileId||record.state!=='published'||record.archived===true)reject('Výstup nepatří aktuální aplikaci a profilu.');
-    const pub=await client.getPublicOutput(m[1]);unchanged();if(pub.id!==record.id||pub.appId!==record.appId||pub.publishedRevision!==record.publishedRevision||pub.presentation?.mode!=='kiosk')reject('Výstup aplikace ve formátu Kiosek se změnil.');
+    const pub=await client.getPublicOutput(m[1]);unchanged();
+    const childMode=pub.presentation?.mode;
+    if(pub.id!==record.id||pub.appId!==record.appId||pub.publishedRevision!==record.publishedRevision||!(childMode==='kiosk'||b.target==='day-progress'&&['nsp','web'].includes(childMode)))reject('Publikovaný výstup aplikace se změnil.');
     p.buttons.push({...common,type:'child-output',childOutputId:record.id,appId:b.target});continue;
    }
    if(b.type==='document'||b.type==='image'){p.buttons.push({...common,type:'media',mediaKind:b.type,source:mediaSource(b.target,origin)});continue;}

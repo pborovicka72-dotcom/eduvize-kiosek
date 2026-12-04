@@ -210,7 +210,7 @@
    if(appId==='wisdom')return 'wisdom';
    if(appId==='menu')return JSON.stringify([payload?.provider,payload?.canteen]);
    if(appId==='news')return JSON.stringify([payload?.url,payload?.mode,payload?.categories]);
-   if(appId==='gallery')return payload?.settings?.websiteUrl?JSON.stringify(['website',payload.albumId,payload.outputSourceId||payload.settings.websiteUrl]):String(payload?.albumId||payload?.name||'');
+   if(appId==='gallery')return payload?.settings?.websiteUrl?JSON.stringify(['website',payload.albumId,payload.settings.websiteUrl]):String(payload?.albumId||payload?.name||'');
    if(appId==='weather')return JSON.stringify([payload?.place,payload?.weatherStyle]);
    if(appId==='school-systems')return JSON.stringify([payload?.provider,payload?.target,payload?.view]);
    return JSON.stringify(payload);
@@ -267,9 +267,20 @@
    return {items:[...sources.values()],allItems:[...items.values()],check};
   }
   async function galleryOutputs(kind='album',prepare=false){
-   const result=await outputChoices('gallery');result.check();
+   let result=await outputChoices('gallery');result.check();
+   if(prepare){
+    let albums;
+    try{albums=await root.EduvizeKioskAutoOutputs.galleryAlbums();}
+    catch(error){if(!result.items.some(row=>row.galleryVariant===kind))throw error;albums=[];}
+    result.check();
+    for(const album of albums.filter(row=>(row.settings?.websiteUrl?'website':'album')===kind)){
+     const existing=result.allItems.some(row=>row.mode==='kiosk'&&row.galleryVariant===kind&&(kind==='album'?row.sourceKey===album.id:row.sourceKey.includes(album.id)&&row.sourceKey.includes(album.settings.websiteUrl)));
+     if(!existing)await root.EduvizeKioskAutoOutputs.ensure('gallery',null,album);
+    }
+    result=await outputChoices('gallery');result.check();
+   }
    let items=result.items.filter(row=>row.galleryVariant===kind&&(kind!=='album'||/^[a-f0-9]{32}$/.test(row.sourceKey))).sort((a,b)=>a.sourceLabel.localeCompare(b.sourceLabel,'cs'));
-   if(prepare){items=await Promise.all(items.map(async row=>row.mode==='kiosk'?row:{...row,...await root.EduvizeKioskAutoOutputs.ensure('gallery',row)}));result.check();}
+   if(prepare){items=await Promise.all(items.map(async row=>row.mode==='kiosk'?row:{...row,...await root.EduvizeKioskAutoOutputs.ensure('gallery',row),mode:'kiosk'}));result.check();}
    return {items,allItems:result.allItems,check:result.check};
   }
   async function currentSchoolSystem(){
@@ -324,6 +335,10 @@
    if(item.type!=='app'||!Object.hasOwn(names,item.target))throw Error('Vyberte aplikaci Eduvize.');
    let result=await outputChoices(item.target);result.check();
    let selected=pickPublished(item,result,item.target==='school-systems'?await currentSchoolSystem():null);
+   if(!selected&&item.target==='gallery'){
+    const galleries=await galleryOutputs(item.gallerySourceType==='website'?'website':'album',true);galleries.check();
+    selected=pickPublished(item,galleries)||galleries.items[0]||null;
+   }
    if(!selected&&!result.items.length&&root.EduvizeKioskAutoOutputs.savedApps.includes(item.target)){
     const prepared=await root.EduvizeKioskAutoOutputs.ensure(item.target);
     result=await outputChoices(item.target);result.check();
@@ -352,15 +367,15 @@
     let request=0;
     const refresh=async()=>{
      const current=++request,kind=type.value;sourceLabel.hidden=kind==='all';
-     if(kind==='all'){note.textContent='Tlačítko otevře výběr zveřejněných alb.';return;}
+     if(kind==='all'){note.textContent='Tlačítko otevře výběr uložených alb.';return;}
      source.disabled=true;source.replaceChildren(new Option('Načítám zveřejněné galerie…',''));note.textContent='';
      try{
-      const result=await galleryOutputs(kind);result.check();if(current!==request||!note.isConnected||item.target!=='gallery')return;
+      const result=await galleryOutputs(kind,true);result.check();if(current!==request||!note.isConnected||item.target!=='gallery')return;
       source.replaceChildren(new Option('Vyberte '+(kind==='album'?'album':'webovou galerii')+'…',''));
       for(const row of result.items)source.add(new Option(row.sourceLabel,row.url));
       const selected=pickPublished(item,result);if(selected){source.value=selected.url;if(item.appUrl!==selected.url){item.appUrl=selected.url;onChange();}}
       source.disabled=!result.items.length;
-      note.textContent=result.items.length?'':'V aplikaci Fotogalerie zatím není zveřejněný výstup pro tento zdroj.';
+      note.textContent=result.items.length?'':'V aplikaci Fotogalerie zatím není uložené album pro tento zdroj.';
      }catch(error){if(current===request&&note.isConnected)note.textContent='Zdroje se nepodařilo načíst: '+error.message;}
     };
     type.onchange=()=>{item.gallerySourceType=type.value==='all'?undefined:type.value;delete item.appUrl;onChange();void refresh();};
@@ -411,13 +426,28 @@
  const ID=/^[a-f0-9]{32}$/;
  const savedApps=Object.freeze(['holidays','school-calendar','menu','transport','weather','wisdom','news','school-systems','documents','day-progress']);
  const kioskPresentation=()=>({mode:'kiosk',geometry:{registryId:'kiosk-viewport',registryVersion:1,orientation:'landscape',layoutId:null,segmentId:null,width:1920,height:1080},interaction:'interactive',kioskLayout:'menu'});
+ const galleryFields=['websiteUrl','displayName','captionMode','captions','videoMaxSeconds','count','seconds','crop','volume','style','transition','smart','header','videos','videoSound','music','selection','whole','sort'];
  const canonical=value=>JSON.stringify(value,(_,part)=>part&&typeof part==='object'&&!Array.isArray(part)?Object.fromEntries(Object.keys(part).sort().map(key=>[key,part[key]])):part);
  async function key(parts){
   const bytes=new TextEncoder().encode(JSON.stringify(['eduvize-kiosk-managed-output-v1',root.location.origin,...parts]));
   const digest=await root.crypto.subtle.digest('SHA-256',bytes);
   return [...new Uint8Array(digest)].map(n=>n.toString(16).padStart(2,'0')).join('').slice(0,32);
  }
- async function savedDraft(appId,profileId){
+ async function galleryAlbums(){
+  const auth=root.EduvizeAdminAuth;await auth.ready;const before=auth.status();
+  if(!before.connected||!ID.test(before.profileId||'')||!auth.getToken('documents'))throw Error('Pro Fotogalerii vyberte uložený školní profil.');
+  if(!root.EduvizeGallery?.request)await import('/eduvize-styly/fotogalerie/gallery-common.js');
+  const data=await root.EduvizeGallery.request('');
+  if(auth.status().profileId!==before.profileId||!Array.isArray(data?.albums))throw Error('Seznam školních alb se během přípravy změnil.');
+  return data.albums.filter(album=>ID.test(album?.id||'')&&Number.isSafeInteger(album.revision)&&album.revision>=0&&album.settings&&typeof album.settings==='object'&&(album.settings.websiteUrl||Array.isArray(album.items)&&album.items.some(item=>item?.mime?.startsWith('image/')||item?.mime?.startsWith('video/'))));
+ }
+ async function savedDraft(appId,profileId,nativeAlbum=null){
+  if(appId==='gallery'){
+   if(!nativeAlbum||!ID.test(nativeAlbum.id||'')||!Number.isSafeInteger(nativeAlbum.revision)||nativeAlbum.revision<0)throw Error('Uložené album Fotogalerie není platné.');
+   const settings={...root.EduvizeGallery.defaults,...nativeAlbum.settings};
+   const playback=Object.fromEntries(galleryFields.map(key=>[key,structuredClone(settings[key])]));
+   return {schemaVersion:1,payloadVersion:1,payload:{albumId:nativeAlbum.id,albumRevision:nativeAlbum.revision,settings:playback,name:'',items:[],webToken:''},presentation:kioskPresentation()};
+  }
   const profile=await root.EduvizeProfiles.request('/'+profileId,{fresh:true});
   if(profile?.id!==profileId)throw Error('Uložený školní profil se změnil.');
   const saved=profile.apps?.[appId]?.config;
@@ -475,14 +505,15 @@
   if(draft?.schemaVersion!==1||draft?.payloadVersion!==1||!draft.payload)throw Error('Uložené nastavení aplikace '+appId+' nelze použít.');
   return {...draft,presentation:kioskPresentation()};
  }
- async function ensure(appId,source=null){
-  if(!savedApps.includes(appId)&&!source)throw Error('Nejprve vyberte zveřejněný výstup aplikace.');
+ async function ensure(appId,source=null,nativeAlbum=null){
+  if(!savedApps.includes(appId)&&!source&&!(appId==='gallery'&&nativeAlbum))throw Error('Nejprve vyberte zveřejněný výstup aplikace.');
   const auth=root.EduvizeAdminAuth;await auth.ready;
   const initial=auth.status(),profileId=initial.profileId,schoolId=initial.schoolId;
   if(!initial.connected||!schoolId||!ID.test(profileId||'')||!auth.getToken('configurations'))throw Error('Nejprve vyberte uložený profil školy.');
   const valid=()=>{const state=auth.status();return state.connected&&state.schoolId===schoolId&&state.profileId===profileId&&!!auth.getToken('configurations');};
   const check=()=>{if(!valid())throw Error('Školní profil se během přípravy změnil.');};
-  const lock='eduvize-kiosk-managed:'+schoolId+':'+profileId+':'+appId+':'+(source?.id||'saved');
+  const nativeKey=source?.id||nativeAlbum?.id||'saved';
+  const lock='eduvize-kiosk-managed:'+schoolId+':'+profileId+':'+appId+':'+nativeKey;
   if(!root.navigator?.locks)throw Error('Pro bezpečné vytvoření výstupu je potřeba aktuální prohlížeč.');
   return root.navigator.locks.request(lock,{mode:'exclusive'},async()=>{
    const client=root.EduvizeOutputClient.create({getAuthorization:async()=>{check();return 'Bearer '+auth.getToken('configurations');}});
@@ -496,10 +527,10 @@
     draft=structuredClone(sourceRecord.draft);
     if(draft?.schemaVersion!==1||draft?.payloadVersion!==1||!draft.payload||draft.presentation?.mode!==source.mode)throw Error('Zveřejněné nastavení aplikace nelze převést pro Kiosek.');
     draft.presentation={mode:'kiosk',geometry:{registryId:'kiosk-viewport',registryVersion:1,orientation:'landscape',layoutId:null,segmentId:null,width:1920,height:1080},interaction:'interactive',kioskLayout:'menu'};
-   }else draft=await savedDraft(appId,profileId);
+   }else draft=await savedDraft(appId,profileId,nativeAlbum);
    check();
-   const assemblyKey=await key([schoolId,profileId,appId,source?.id||'saved','assembly']);
-   const outputKey=await key([schoolId,profileId,appId,source?.id||'saved','output']);
+   const assemblyKey=await key([schoolId,profileId,appId,nativeKey,'assembly']);
+   const outputKey=await key([schoolId,profileId,appId,nativeKey,'output']);
    let slot=await client.lookupOutputSlot({appId,profileId,assemblyKey});check();
    if(!slot?.assemblyId){
     await client.createAssembly({schemaVersion:1,appId,profileId},assemblyKey);check();
@@ -526,5 +557,5 @@
    return {id:record.id,url:root.location.origin+'/o/'+record.id};
   });
  }
- root.EduvizeKioskAutoOutputs=Object.freeze({ensure,savedApps});
+ root.EduvizeKioskAutoOutputs=Object.freeze({ensure,savedApps,galleryAlbums});
 })(window);

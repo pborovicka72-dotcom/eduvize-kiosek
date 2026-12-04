@@ -39,6 +39,8 @@ async function compile(saved,presentation,{origin,context,client,resolveExternal
  for(const [pi,page]of c.pages.entries()){
   const p={id:page.id,title:page.title,subtitle:page.subtitle||'',buttons:[]};if(page.content)p.content=await content(page.content);
   for(const [bi,b]of (page.buttons||[]).entries()){
+   if(root.EduvizeKioskApps.draftPlaceholder(b))continue;
+   if(['app','document','image','url'].includes(b.type)&&!String(b.target||'').trim())reject('U tlačítka „'+(b.label||'Nové tlačítko')+'“ chybí cíl. Doplňte ho nebo tlačítko odeberte.');
    const common={id:'p'+pi+'-b'+bi,label:b.label,icon:typeof b.icon==='string'?b.icon:''};
    if(b.type==='page'){p.buttons.push({...common,type:'page',pageId:b.target});continue;}
    if(b.type==='app'){

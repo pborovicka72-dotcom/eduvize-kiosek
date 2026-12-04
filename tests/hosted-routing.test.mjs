@@ -1,7 +1,8 @@
+const location={origin:'https://test.skola.eduvize.cz',href:'https://test.skola.eduvize.cz/eduvize-kiosek/config.html',search:''};
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-const context={window:{},URL};
+const context={window:{location},location,URL,URLSearchParams};
 vm.runInNewContext(fs.readFileSync(new URL('../kiosk-apps.js',import.meta.url),'utf8'),context);
 const apps=context.window.EduvizeKioskApps;
 

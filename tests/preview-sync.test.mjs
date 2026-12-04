@@ -4,15 +4,15 @@ import assert from 'node:assert/strict';
 const html=fs.readFileSync(new URL('../config.html',import.meta.url),'utf8');
 const start=html.indexOf('function resetPreviewToHome()');
 const end=html.indexOf("window.addEventListener('message',e=>",start);
-const sent=[],frame={contentWindow:{postMessage:m=>sent.push(m)}};
+const sent=[],frame={isConnected:false,contentWindow:{postMessage:m=>sent.push(m)}};
 const controls={subtitle:{value:'School'},showInfoPanel:{checked:true},tileCount:{value:'10'},menuPosition:{value:'left'},menuLayout:{value:'menu'},defaultApp:{value:'weather'},'kiosk-output-type':{value:'kiosk'}};
-const context={c:{pages:[{id:'home'},{id:'school'}]},current:'school',
+const context={profileConfigReady:true,previewSendRevision:0,schoolIdentity:null,withGalleryPreview:x=>x,resolvedPreviewSnapshot:async x=>x,c:{pages:[{id:'home'},{id:'school'}]},current:'school',
  livePreviewView:{page:'home',inFrame:true,frameUrl:'https://example.org/app'},
  previewLayoutKey:'',previewGeometryKey:'',previewRevision:0,previewResetPending:false,
  segOrientation:'landscape',segStyle:1,segBlock:1,
  kioskSegmentHost:{querySelector:()=>frame},$:id=>controls[id],
  normalizeKioskConfig:x=>x,structuredClone,location:{origin:'https://example.org'},
- window:{EduvizeTileNavigation:{area:v=>({capacity:Number(v)})}}};
+ window:{EduvizeAdminAuth:{status:()=>({profileId:'a'.repeat(32)})},EduvizeKioskWeather:{projectSchool:x=>x},EduvizeTileNavigation:{area:v=>({capacity:Number(v)})}}};
 vm.runInNewContext(html.slice(start,end),context);
 context.syncPreviewFrame();
 assert.equal(sent.at(-1).config.previewView.frameUrl,'https://example.org/app');

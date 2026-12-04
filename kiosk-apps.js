@@ -323,7 +323,7 @@
     const kioskRows=result.items.filter(row=>row.mode==='kiosk');
     selected=kioskRows.find(row=>row.id===managed.id)||pickOutput(item,kioskRows);
    }
-   if(selected&&selected.mode!=='kiosk')selected={...selected,...await root.EduvizeKioskAutoOutputs.ensure(item.target,selected)};
+   if(selected&&selected.mode!=='kiosk')selected={...selected,...await root.EduvizeKioskAutoOutputs.ensure(item.target,item.target==='day-progress'?undefined:selected)};
    if(!selected)throw Error(result.items.length?'Vyberte zdroj aplikace pro tlačítko '+(item.label||names[item.target])+'.':'Aplikace '+names[item.target]+' zatím nemá publikovaný výstup. Zveřejněte alespoň jeden odkaz v její administraci.');
    return selected;
   }

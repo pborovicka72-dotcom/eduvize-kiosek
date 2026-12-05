@@ -13,7 +13,9 @@ for(const origin of ['https://test.skola.eduvize.cz','https://skola.eduvize.cz',
  vm.runInNewContext(read('remote-client.js'),context);
  await context.window.EduvizeRemote.request('/join-code',null,{code:'12345678'});
  assert.equal(calls[0].url,origin+'/api/kiosk-remote/join-code');
- assert.equal(calls[0].options.credentials,'omit');
+ // The gate cookie is same-origin only; remote capabilities remain separate.
+ assert.equal(calls[0].options.credentials,'same-origin');
+ assert.equal(calls[0].options.headers.Authorization,undefined);
  assert.equal(calls[0].options.cache,'no-store');
 }
 for(const origin of ['https://test.skola.eduvize.cz.evil.test','https://pborovicka72-dotcom.github.io','https://example.onrender.com']){
@@ -25,10 +27,10 @@ for(const page of ['index.html','config.html','remote.html']){
  if(html.includes('remote-client.js'))assert.ok(html.indexOf('kiosk-environment.js')<html.indexOf('remote-client.js'));
  assert.equal(/https:\/\/pborovicka72-dotcom.github.io\/eduvize-styly\/design-system\//.test(html),false);
 }
-assert.ok(read('remote.js').includes("script.src='qr-reader.js?v=1.4.0'"));
+assert.match(read('remote.js'),/script\.src='qr-reader\.js\?v=[a-f0-9]+'/);
 assert.ok(read('qr-reader.js').includes('jsQR'));
 assert.ok(read('LICENSE-jsQR.txt').length>1000);
 for(const name of ['remote-client.js','kiosk-cloud.js','kiosk-documents.js','kiosk-output-link.js']){
  assert.equal(read(name).includes('onrender.com'),false,name+' must use the deployment origin');
 }
-console.log('Environment isolation, public capability transport, asset paths and QR packaging passed.');
+console.log('Environment isolation, gated capability transport, asset paths and QR packaging passed.');

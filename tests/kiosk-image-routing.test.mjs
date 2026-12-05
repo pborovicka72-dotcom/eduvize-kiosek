@@ -1,10 +1,12 @@
-const location={origin:'https://test.skola.eduvize.cz',href:'https://test.skola.eduvize.cz/eduvize-kiosek/config.html',search:''};
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 const loads=[];
 class ImageProbe {set src(url){loads.push(url);Promise.resolve().then(()=>{if(url.includes('/photo?')){this.naturalWidth=640;this.naturalHeight=480;this.onload?.();}else this.onerror?.();});}}
-const context={window:{Image:ImageProbe,location},location,URL,URLSearchParams,Map,Promise,setTimeout,clearTimeout,setInterval,clearInterval};
+const context={window:{Image:ImageProbe},URL,Map,Promise,setTimeout,clearTimeout,setInterval,clearInterval};
+context.location={origin:'https://test.skola.eduvize.cz',protocol:'https:',host:'test.skola.eduvize.cz',href:'https://test.skola.eduvize.cz/',search:''};
+context.URLSearchParams=URLSearchParams;
+context.window.location=context.location;
 vm.runInNewContext(fs.readFileSync(new URL('../kiosk-apps.js',import.meta.url),'utf8'),context);
 const apps=context.window.EduvizeKioskApps,source='https://example.org/photo?id=1';
 assert.equal((await apps.resolveForOpen({type:'url',target:source})).searchParams.get('src'),source);

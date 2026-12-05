@@ -1,12 +1,14 @@
-const location={origin:'https://test.skola.eduvize.cz',href:'https://test.skola.eduvize.cz/eduvize-kiosek/config.html',search:''};
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
 const root = new URL('../', import.meta.url);
-const context = {window: {location}, location, URL, URLSearchParams};
-vm.runInNewContext(fs.readFileSync(new URL('kiosk-apps.js', root), 'utf8'), context);
+const context = {window: {}, URL};
+context.location={origin:'https://test.skola.eduvize.cz',protocol:'https:',host:'test.skola.eduvize.cz',href:'https://test.skola.eduvize.cz/',search:''};
+context.URLSearchParams=URLSearchParams;
+context.window.location=context.location;
 context.window.EduvizeAdminAuth={status:()=>({profileId:'a'.repeat(32)})};
+vm.runInNewContext(fs.readFileSync(new URL('kiosk-apps.js', root), 'utf8'), context);
 const apps = context.window.EduvizeKioskApps;
 for (const [app, target] of Object.entries(apps.urls)) {
   for (const item of [{type: 'app', target: app}, {type: 'url', target}]) {
@@ -77,7 +79,7 @@ for (const [app, target] of Object.entries(apps.urls)) {
 }
 const externalFrame='https://example.org/?viewMode=web&zoom=80';
 assert.equal(apps.refreshUrl(externalFrame).href,externalFrame);
-const restoredImage=apps.refreshUrl('https://test.skola.eduvize.cz/eduvize-styly/design-system/image-viewer.html?src=https%3A%2F%2Fexample.org%2Fimage.png&v=old');
+const restoredImage=apps.refreshUrl('https://pborovicka72-dotcom.github.io/eduvize-styly/design-system/image-viewer.html?src=https%3A%2F%2Fexample.org%2Fimage.png&v=old');
 assert.equal(restoredImage.searchParams.get('v'),apps.version);
 assert.equal(restoredImage.searchParams.get('src'),'https://example.org/image.png');
 

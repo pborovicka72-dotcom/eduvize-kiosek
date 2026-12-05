@@ -5,7 +5,7 @@ const source=fs.readFileSync(new URL('../remote.js',import.meta.url),'utf8');
 const snapshot={title:'Školní kiosek',revision:'r1',items:[{id:'home',label:'Domů',active:true}]};
 async function fixture(hash='',expire=false){
  const nodes=new Map(),events={},timers=[],requests=[];
- const element=()=>({hidden:false,value:'',disabled:false,textContent:'',children:[],append(n){this.children.push(n);},replaceChildren(){this.children=[];},setAttribute(){},querySelectorAll(){return this.children;},getTracks(){return [];}});
+ const element=()=>({hidden:false,value:'',disabled:false,textContent:'',dataset:{},children:[],classList:{add(){},remove(){},toggle(){}},append(n){this.children.push(n);},replaceChildren(){this.children=[];},setAttribute(){},addEventListener(){},querySelector:()=>element(),querySelectorAll(){return this.children;},getTracks(){return [];}});
  const get=id=>{if(!nodes.has(id))nodes.set(id,element());return nodes.get(id);};
  const window={addEventListener(n,fn){events[n]=fn;},EduvizeRemote:{async request(path,token,body){
   requests.push({path,token,body});
@@ -14,7 +14,7 @@ async function fixture(hash='',expire=false){
   if(path.endsWith('/state'))return {snapshot};
   return {};
  }}};
- const context={window,document:{getElementById:get,createElement:element},location:{hash,pathname:'/eduvize-kiosek/remote.html',search:'',origin:'https://pborovicka72-dotcom.github.io'},history:{replaceState(){}},crypto:{randomUUID:()=> 'test-request-123456'},navigator:{},URL,setTimeout(fn){timers.push(fn);}};
+ const context={window,document:{getElementById:get,createElement:element},location:{hash,pathname:'/eduvize-kiosek/remote.html',search:'',origin:'https://test.skola.eduvize.cz'},history:{replaceState(){}},crypto:{randomUUID:()=> 'test-request-123456'},navigator:{},URL,setTimeout(fn){timers.push(fn);}};
  await vm.runInNewContext(source,context);await Promise.resolve();
  return {get,events,timers,requests};
 }

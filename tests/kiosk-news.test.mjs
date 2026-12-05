@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
-const location={origin:'https://test.skola.eduvize.cz',href:'https://test.skola.eduvize.cz/eduvize-kiosek/config.html',search:''};
-const root={location};const context=vm.createContext({window:root,location,URL,URLSearchParams});
+const root={};const context=vm.createContext({window:root,URL});
+context.location={origin:'https://test.skola.eduvize.cz',protocol:'https:',host:'test.skola.eduvize.cz',href:'https://test.skola.eduvize.cz/',search:''};
+context.URLSearchParams=URLSearchParams;
+context.window.location=context.location;
 for(const file of ['kiosk-apps.js','kiosk-news.js','kiosk-config-file.js'])vm.runInContext(readFileSync(new URL('../'+file,import.meta.url),'utf8'),context);
 const source=(id,url,mode='auto')=>({id,name:id,url,mode,categories:'all'});
 test('different menu buttons keep their sources through portable save and reload',()=>{

@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+
+const origin='https://test.skola.eduvize.cz';
+const location=new URL(origin+'/');
+const window={location};
+const context={window,location,URL,URLSearchParams};
+vm.runInNewContext(readFileSync(new URL('../kiosk-apps.js',import.meta.url),'utf8'),context);
+const {refreshUrl,version}=window.EduvizeKioskApps;
+const legacy='https://pborovicka72-dotcom.github.io/eduvize-styly/design-system/image-viewer.html?src=https%3A%2F%2Fexample.org%2Fimage.png&v=old';
+const restored=refreshUrl(legacy);
+assert.equal(restored.origin,origin);
+assert.equal(restored.pathname,'/eduvize-styly/design-system/image-viewer.html');
+assert.equal(restored.searchParams.get('src'),'https://example.org/image.png');
+assert.equal(restored.searchParams.get('v'),version);
+const unrelated='https://example.org/eduvize-styly/design-system/image-viewer.html?src=other&v=old';
+assert.equal(refreshUrl(unrelated).href,unrelated);
+const publicOutput=origin+'/o/'+'a'.repeat(32);
+assert.equal(refreshUrl(publicOutput).href,publicOutput);

@@ -171,12 +171,12 @@
     });
     imageChecks.set(url,result);result.then(found=>{if(!found)imageChecks.delete(url);});return result;
   }
-  function isImageViewer(value){try{const u=new URL(value);return u.origin===(location.origin+"")&&u.pathname==='/eduvize-styly/design-system/image-viewer.html';}catch{return false;}}
+  function isImageViewer(value){try{const u=new URL(value);return u.protocol==='https:'&&u.pathname==='/eduvize-styly/design-system/image-viewer.html'&&(u.origin===location.origin||u.hostname==='pborovicka72-dotcom.github.io');}catch{return false;}}
   function refreshUrl(value,base){
     const url=new URL(value,base);
     if(canonicalOutput(url.href)||url.searchParams.has('edu-output'))return url;
     if(identify(url.href))url.searchParams.set('eduvize_ui_version',version);
-    if(isImageViewer(url.href))url.searchParams.set('v',version);
+    if(isImageViewer(url.href)){url.protocol=location.protocol;url.host=location.host;url.searchParams.set('v',version);}
     return url;
   }
   function resolveForOutput(item,base){

@@ -33,7 +33,7 @@ const website=all(host).find(e=>e.tagName==='a');website.onclick({preventDefault
 assert.equal(all(host).some(e => e.textContent === config.school.website), false);
 school.render(host, {school:{description:'x'.repeat(400)}});
 const description=all(host).find(e=>e.className==='school-text');
-assert.equal(description.textContent.length, school.limits.description);
+assert.equal(description.textContent.length, Math.min(400,school.limits.description));
 
 let changes = 0;
 const editor = new Element('div');

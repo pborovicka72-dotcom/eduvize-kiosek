@@ -1,7 +1,7 @@
 /* School information is stored in the existing kiosk configuration. */
 (function (root) {
   'use strict';
-  const limits = {description:240,motto:80,additionalInfo:240};
+  const limits = {description:4000,motto:1000,additionalInfo:4000};
   const shorten=(text,max)=>text.length>max?text.slice(0,max-1).trimEnd()+'…':text;
   const fields = [
     ['name', 'Název školy', 'textarea'],
@@ -36,7 +36,7 @@
   function render(host, config, onOpen) {
     const data = values(config);
     const kiosk=root.EduvizeOutputModes?.mode?.()!=='web';
-    if(root.EduvizeOutputModes?.mode?.()!=='web')for(const [key,limit] of Object.entries(limits))data[key]=shorten(data[key],limit);
+    // Preserve the complete validated school text; the existing shared fit owns its presentation.
     host.replaceChildren();
     delete host.dataset.eduFit;root.EduvizeContentSurface?.mount(host,{fit:true});
     const sheet=node('div','school-sheet');
@@ -117,7 +117,7 @@
       else input.type = type;
       if (type === 'url') input.placeholder = 'https://…';
       const counter=limits[key]?node('small','school-field-counter'):null;
-      const updateCounter=()=>{if(counter)counter.textContent=input.value.length+' / '+limits[key]+' znaků; delší uložený text se ve výstupu zkrátí.'};
+      const updateCounter=()=>{if(counter)counter.textContent=input.value.length+' / '+limits[key]+' znaků.'};
       if(limits[key])input.maxLength=limits[key];
       input.oninput = () => {
         updateCounter();

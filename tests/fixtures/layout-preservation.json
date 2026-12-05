@@ -1,0 +1,12 @@
+{
+  "sourceCommit": "active TEST e51c16252a65e943291b",
+  "purpose": "Reviewed effective TEST kiosk markup and styles baseline; changes require visual acceptance.",
+  "files": {
+    "published.css": "4a412ee04b2222e86d2bac71b72d3a422a0ec195",
+    "published.html": "f83f4495fe2d36a18e49c5f2aff326ec2f3c4308"
+  },
+  "markupWithoutScripts": {
+    "config.html": "c5c039d2c844634c34fb1af0e7b329474bd10257ae8562673ec83aed6f0ac380",
+    "index.html": "81d30e068051b1c300cc1616306814443c0096e588709b6c8d37daa8fdc1a0e1"
+  }
+}

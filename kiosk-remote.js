@@ -7,31 +7,57 @@
  const preview=adapter.preview?.()===true;
  if(!preview&&!adapter.enabled())return;
  const host=document.createElement('div');host.className='kiosk-remote-pair';host.setAttribute('aria-label','Ovládání telefonem');
- const image=document.createElement('img');image.alt='QR kód pro ovládání této obrazovky telefonem';image.hidden=true;
+ const qrButton=document.createElement('button');qrButton.type='button';qrButton.className='kiosk-remote-qr';qrButton.setAttribute('aria-label','Zvětšit QR kód pro ovládání kiosku');qrButton.hidden=true;
+ const image=document.createElement('img');image.alt='QR kód pro ovládání této obrazovky telefonem';qrButton.append(image);
  const pairCode=document.createElement('b');pairCode.className='kiosk-remote-code';pairCode.hidden=true;
- const details=document.createElement('div'),title=document.createElement('strong'),status=document.createElement('span'),disconnect=document.createElement('button');title.textContent='Ovládat telefonem';status.setAttribute('role','status');disconnect.className='edu-admin__button edu-admin__button--secondary';disconnect.textContent='Odpojit telefon';disconnect.hidden=true;details.append(title,pairCode,status,disconnect);host.append(image,details);const panel=document.getElementById('statusPanel');panel.append(host);new ResizeObserver(()=>{const h=panel.clientHeight;if(h>0){const size=Math.max(40,Math.min(180,h-76,panel.clientWidth*.22));image.style.height=size+'px';image.style.width=size+'px';}}).observe(panel);
+ const details=document.createElement('div'),title=document.createElement('strong'),status=document.createElement('span'),disconnect=document.createElement('button');title.textContent='Ovládat telefonem';status.setAttribute('role','status');disconnect.className='edu-admin__button edu-admin__button--secondary';disconnect.textContent='Odpojit telefon';disconnect.hidden=true;details.append(title,pairCode,status,disconnect);host.append(qrButton,details);
+ const statusPanel=document.getElementById('statusPanel'),pageHeader=document.querySelector('.wrap>header');
+ const placeInHeader=()=>{const target=statusPanel&&!statusPanel.hidden?statusPanel:pageHeader;if(!target)return;if(host.parentElement!==target)target.append(host);document.body.classList.toggle('kiosk-remote-in-status',target===statusPanel&&!host.hidden);};
+ if(statusPanel)new MutationObserver(placeInHeader).observe(statusPanel,{attributes:true,attributeFilter:['hidden']});
+ placeInHeader();
  if(preview){
  host.classList.add('kiosk-remote-pair--preview');
- title.textContent='Ovládání telefonem · náhled';pairCode.textContent='QR až ve veřejném výstupu';pairCode.hidden=false;
- const syncPreview=()=>{host.hidden=adapter.previewEnabled?.()===false;image.hidden=true;};
- window.addEventListener('eduvize-kiosk-remote-update',syncPreview);
- syncPreview();
- return; // No pairing session or transport requests from the admin preview.
+ title.textContent='Ovládání telefonem · náhled';
+ status.textContent='Připravuji QR…';
  }
- let session=null,ack=0,pair='',blobUrl='',stopped=false,failures=0;
- const snapshot=()=>{const value=adapter.snapshot();return {...value,revision:R.revision(value.items)};};
- async function refreshQR(value){const blob=await R.request('/sessions/'+session.id+'/qr',session.owner);if(blobUrl)URL.revokeObjectURL(blobUrl);blobUrl=URL.createObjectURL(blob);image.src=blobUrl;image.hidden=false;pair=value;}
+ const dialog=document.createElement('dialog');dialog.className='kiosk-remote-dialog';dialog.setAttribute('aria-label','QR kód pro ovládání kiosku');
+ const dialogTitle=document.createElement('h2');dialogTitle.textContent='Ovládat telefonem';
+ const dialogImage=document.createElement('img');dialogImage.alt='QR kód pro připojení telefonu ke kiosku';
+ const dialogCode=document.createElement('p');dialogCode.className='kiosk-remote-dialog__code';
+ const dialogHint=document.createElement('p');dialogHint.textContent='Načtěte QR telefonem nebo zadejte kód v ovladači.';
+ const closeQR=document.createElement('button');closeQR.type='button';closeQR.className='edu-admin__button edu-admin__button--secondary';closeQR.textContent='Zavřít';closeQR.onclick=()=>dialog.close();
+ dialog.append(dialogTitle,dialogImage,dialogCode,dialogHint,closeQR);document.body.append(dialog);
+ qrButton.onclick=()=>{if(!blobUrl||dialog.open)return;dialogImage.src=blobUrl;dialogCode.textContent=pairCode.textContent;dialog.showModal();};
+ let session=null,ack=0,pair='',blobUrl='',stopped=false,failures=0,timer=null,generation=0,connected=false,result=null;
+ if(preview){
+  const syncPreview=()=>{const disabled=adapter.previewEnabled?.()===false;host.hidden=disabled;if(disabled){qrButton.hidden=true;pairCode.hidden=true;disconnect.hidden=true;if(dialog.open)dialog.close();}else if(blobUrl&&!connected){qrButton.hidden=false;pairCode.hidden=false;}placeInHeader();};
+  window.addEventListener('eduvize-kiosk-remote-update',syncPreview);
+  syncPreview();
+ }
+ const identity=adapter.publication?.();
+ const valid=()=>{const current=adapter.publication?.();return !stopped&&(preview||adapter.enabled())&&(!identity||current?.outputId===identity.outputId&&current?.publishedRevision===identity.publishedRevision);};
+ function stop(){stopped=true;generation++;clearTimeout(timer);if(dialog.open)dialog.close();qrButton.hidden=true;pairCode.hidden=true;disconnect.hidden=true;if(blobUrl){URL.revokeObjectURL(blobUrl);blobUrl='';}session=null;host.hidden=true;document.body.classList.remove('kiosk-remote-in-status');window.dispatchEvent(new Event('eduvize-kiosk-remote-disconnected'));}
+ window.addEventListener('eduvize-kiosk-remote-stop',stop);window.addEventListener('pagehide',stop,{once:true});
+ const snapshot=()=>{const value=adapter.snapshot();return {...value,revision:R.revision(identity?[...value.items,{id:'publication:'+identity.outputId,label:value.activeRefId||''}]:value.items)};};
+ async function refreshQR(value){const ticket=generation;const blob=await R.request('/sessions/'+session.id+'/qr',session.owner);if(ticket!==generation||!valid()||preview&&adapter.previewEnabled?.()===false)return;if(blobUrl)URL.revokeObjectURL(blobUrl);blobUrl=URL.createObjectURL(blob);image.src=blobUrl;dialogImage.src=blobUrl;qrButton.hidden=false;pair=value;}
  disconnect.onclick=async()=>{disconnect.disabled=true;try{await R.request('/sessions/'+session.id+'/disconnect',session.owner,{});pair='';status.textContent='Telefon odpojen.';}catch(e){status.textContent=e.message;}finally{disconnect.disabled=false;}};
- async function tick(){if(stopped)return;try{
-  if(!session){session=await R.request('/sessions',null,snapshot());ack=0;pair='';}
-  const state=await R.request('/sessions/'+session.id+'/heartbeat',session.owner,{snapshot:snapshot(),ack});
-  failures=0;pairCode.hidden=!!state.connected||!state.pairCode;pairCode.textContent=state.pairCode?'Kód: '+state.pairCode.slice(0,4)+' '+state.pairCode.slice(4):'';disconnect.hidden=!state.connected;host.classList.toggle('kiosk-remote-pair--connected',state.connected);
-  if(state.connected){image.hidden=true;status.textContent='Telefon je připojený';}
-  else{if(pair!==state.pairToken)await refreshQR(state.pairToken);image.hidden=false;status.textContent='Načtěte QR nebo zadejte kód';}
-  for(const command of state.commands){if(command.sequence<=ack)continue;ack=command.sequence;const current=snapshot();if(command.revision===current.revision&&Date.now()-command.created*1000<5000)adapter.activate(command.id);}
- }catch(e){failures++;image.hidden=true;pairCode.hidden=true;status.textContent='Mobilní ovládání není dostupné';if([401,410].includes(e.status)){session=null;pair='';}}
- finally{if(!stopped)setTimeout(tick,Math.min(30000,failures?2000*2**Math.min(failures,4):1500));}}
- window.addEventListener('pagehide',()=>{stopped=true;if(blobUrl)URL.revokeObjectURL(blobUrl);});window.addEventListener('pageshow',e=>{if(e.persisted){stopped=false;tick();}});tick();
+ async function tick(){if(!valid()){stop();return;}if(preview&&adapter.previewEnabled?.()===false){timer=setTimeout(tick,1500);return;}const ticket=generation;let changed=false;try{
+  if(!session){
+   let created;
+   if(preview){const adminToken=await window.EduvizeKioskOutputLink.previewToken();if(!adminToken)throw Error('Náhled vyžaduje přihlášení školy.');created=await R.request('/preview/sessions',adminToken,snapshot());}
+   else created=await R.request('/sessions',null,{...snapshot(),...(identity||{})});
+   if(ticket!==generation||!valid())return;session=created;ack=0;pair='';result=null;
+  }
+  const reported=result,state=await R.request('/sessions/'+session.id+'/heartbeat',session.owner,{snapshot:snapshot(),ack,result:reported});
+  if(ticket!==generation||!valid()||preview&&adapter.previewEnabled?.()===false)return;if(result===reported)result=null;failures=0;connected=!!state.connected;pairCode.hidden=connected||!state.pairCode;pairCode.textContent=state.pairCode?'Kód: '+state.pairCode.slice(0,4)+' '+state.pairCode.slice(4):'';dialogCode.textContent=pairCode.textContent;disconnect.hidden=!connected;host.classList.toggle('kiosk-remote-pair--connected',connected);
+  if(state.connected){window.dispatchEvent(new Event('eduvize-kiosk-remote-connected'));if(dialog.open)dialog.close();qrButton.hidden=true;status.textContent='Telefon je připojený';}
+  else{window.dispatchEvent(new Event('eduvize-kiosk-remote-disconnected'));if(pair!==state.pairToken)await refreshQR(state.pairToken);status.textContent='Načtěte QR nebo zadejte kód';}
+  if(ticket!==generation||!valid())return;for(const command of state.commands){if(command.sequence<=ack)continue;ack=command.sequence;const current=snapshot(),allowed=command.revision===current.revision||command.id==='home'||command.id==='back'||!command.id.startsWith('control:')&&current.items.some(item=>item.id===command.id);if(allowed)adapter.activate(command.id);changed=true;result=command.requestId?{sequence:command.sequence,requestId:command.requestId,applied:allowed}:null;}
+ }catch(e){if(ticket!==generation||!valid())return;failures++;connected=false;window.dispatchEvent(new Event('eduvize-kiosk-remote-disconnected'));if(dialog.open)dialog.close();qrButton.hidden=true;pairCode.hidden=true;status.textContent=preview?(e.message||'Mobilní ovládání není dostupné'):'Mobilní ovládání není dostupné';if([401,410].includes(e.status)){session=null;pair='';}}
+ finally{if(valid())timer=setTimeout(tick,changed?0:Math.min(30000,failures?2000*2**Math.min(failures,4):connected?400:750));}}
+ // Start pairing after the first screen has painted. Session creation and QR
+ // generation need the same public API and must not delay the kiosk menu.
+ timer=setTimeout(tick,300);
  }
  window.addEventListener('eduvize-kiosk-ready',start);
  start();

@@ -10,14 +10,11 @@
  async function load(){await root.EduvizeAdminAuth?.ready;const id=root.EduvizeAdminAuth?.status().profileId;if(!id||!root.EduvizeProfiles)return null;const profile=await root.EduvizeProfiles.request('/'+id);return sources(profile.apps?.news?.config);}
  function editor(host,item,catalog,changed){
   const make=(tag,text)=>{const e=document.createElement(tag);if(text)e.textContent=text;return e;};
-  const selected=snapshot(item),label=make('label','Zdroj aktualit');label.className='edu-admin__field';const select=make('select');select.setAttribute('aria-label','Zdroj aktualit');select.add(new Option('Vlastní zdroj / vložený odkaz',''));
+  const selected=snapshot(item),label=make('label','Zdroj aktualit');label.className='edu-admin__field';const select=make('select');select.setAttribute('aria-label','Zdroj aktualit');select.add(new Option((catalog||[]).length?'Vyberte zdroj aktualit…':'Zdroje nastavte v Aktualitách',''));
   for(const source of catalog||[])select.add(new Option(source.name||source.url,source.id));
   const match=(catalog||[]).find(s=>s.id===selected.id&&s.url===selected.url&&s.mode===selected.mode&&s.categories===selected.categories);
   select.value=match?.id||'';label.append(select);host.append(label);
-  const custom=make('label','Adresa vlastního zdroje (web nebo RSS)');custom.className='edu-admin__field';const input=make('input');input.type='url';input.placeholder='https://www.skola.cz/aktuality';input.value=selected.url;input.setAttribute('aria-label','Adresa vlastního zdroje');custom.append(input);host.append(custom);custom.hidden=!!match;
-  select.onchange=()=>{const source=(catalog||[]).find(s=>s.id===select.value);custom.hidden=!!source;if(source){assign(item,source);input.value=source.url;}else assign(item,{...snapshot(item),id:''});changed();};
-  input.oninput=()=>{assign(item,{...snapshot(item),id:'',url:input.value.trim()});changed();};
-  const help=make('p',(catalog||[]).length?'Zdroje se spravují v administraci Aktualit a ukládají do stejného profilu. Tlačítko si uchová vybraný zdroj.':'Zdroje přidejte v administraci Aktualit, uložte na OneDrive do stejného profilu a obnovte jejich seznam. Můžete také zadat adresu přímo.');help.className='edu-admin__hint wide';host.append(help);
+  select.onchange=()=>{const source=(catalog||[]).find(s=>s.id===select.value);if(source){assign(item,source);changed();}};
  }
  root.EduvizeKioskNews=Object.freeze({snapshot,assign,sources,applyCatalog,load,editor});
 })(window);

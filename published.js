@@ -29,7 +29,8 @@
     if(button.type==='page'&&button.pageId===page)el.setAttribute('aria-current','page');
     if(presentation.interaction!=='interactive'){el.disabled=true;el.tabIndex=-1;}
     el.onclick=()=>{activity();if(button.type==='page'){if(button.pageId===page&&!opened)return;history.push(page);if(history.length>100)history.shift();page=button.pageId;draw();}
-     else if(button.type==='media')openMedia(button.mediaId);};
+     else if(button.type==='media')openMedia(button.mediaId);
+     else if(button.type==='unassigned-document'){wipe();content.hidden=false;opened=true;const message=node('p','Tlačítku není momentálně přiřazen žádný dokument.');message.className='kiosk-unassigned-document';content.append(message);nav();}};
     return el;
    }
    for(const button of menuPage.buttons)menu.append(buttonNode(button));
@@ -77,7 +78,7 @@
     if(!pages.has('home')||!pages.has(value.payload.startPage))throw Error('Missing kiosk page');
     for(const p of pages.values()){
      for(const section of p.sections)if(section.imageMediaId)asset(section.imageMediaId,true);
-     for(const b of p.buttons){if(b.type==='media')asset(b.mediaId);else if(b.type!=='page'||!pages.has(b.pageId))throw Error('Unsupported kiosk button');}
+     for(const b of p.buttons){if(b.type==='media')asset(b.mediaId);else if(b.type!=='unassigned-document'&&(b.type!=='page'||!pages.has(b.pageId)))throw Error('Unsupported kiosk button');}
     }
     apply(value.presentation,metrics);main.dataset.menuPosition=value.payload.menuPosition;
     page=value.payload.startPage;history=[];activity();draw();main.hidden=false;status.hidden=true;

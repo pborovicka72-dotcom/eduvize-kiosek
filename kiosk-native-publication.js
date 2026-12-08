@@ -28,6 +28,7 @@ function create(snapshot,{origin,canonicalSlot}){
   if(b.type==='documents-library'){if(!ID.test(b.publicProfile||''))fail('Invalid documents profile');return {...b,type:'app',target:'documents'};}
   if(b.type==='external'){const u=new URL(b.url);if(u.protocol!=='https:'||u.username||u.password||u.hash||!b.policyId)fail('Invalid published external action');return {...b,type:'url',target:u.href,publicationExternal:b.policyId};}
   if(b.type==='media'){const entry=media.get(b.mediaId);if(!entry)fail('Unknown media');if(entry.mime==='application/pdf')return {...b,type:'document',target:new URL(entry.url,origin).href};return {...b,type:'image',target:image(b.mediaId)};}
+  if(b.type==='unassigned-document')return {...b,type:'document',target:new URL('/eduvize-kiosek/document-unassigned.html',origin).href};
   fail('Unsupported canonical action');
  })}));
  function remoteItems(visible){const seen=new Set();return visible.map(item=>{

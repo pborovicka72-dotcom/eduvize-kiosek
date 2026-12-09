@@ -28,7 +28,7 @@
   return true;
  }
  function pump(){
-  const limit=new URL(location.href).searchParams.get('preview')==='1'?2:3;
+  const limit=new URL(location.href).searchParams.get('preview')==='1'?1:2;
   while(running<limit&&queue.length){
    const job=queue.shift();running++;
    Promise.resolve().then(job).catch(()=>{}).finally(()=>{running--;pump();});
@@ -58,10 +58,8 @@
     entry.frame=frame;entry.url=url;
     document.querySelector('.wrap').append(frame);
     frame.src=url;
-    // Continue preparing the next button while this iframe finishes loading.
-    // Waiting here made two slow sources block every other menu button.
-    void new Promise((finish,reject)=>{
-     let timer,loaded=false,settled=false,deadline=Date.now()+90000;
+    await new Promise((finish,reject)=>{
+     let timer,loaded=false,settled=false,deadline=Date.now()+12000;
      const check=()=>{
       if(settled)return;
       if(entry.revision!==revision||!entries.has(key)){settled=true;clearTimeout(timer);reject(Error('Publication changed'));return;}

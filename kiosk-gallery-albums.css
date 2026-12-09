@@ -2,14 +2,16 @@
 html[data-kiosk-app="kiosk"] body.gallery-album-index #tiles:not(.edu-paged-panel),
 html[data-kiosk-app="kiosk"] body.gallery-album-index #tiles .page-action-group {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-auto-rows: var(--docs-card-height, 280px);
   align-content: start;
   gap: var(--docs-gap, 16px);
+  width: min(100%, 1056px);
+  justify-self: start;
 }
 html[data-kiosk-app="kiosk"] body.gallery-album-index #tiles .page-action-group {
-  height: 100%;
-  width: 100%;
+  height: auto;
+  width: min(100%, 1056px);
 }
 html[data-kiosk-app="kiosk"] body.gallery-album-index #tiles .tile {
   display: flex;
@@ -19,7 +21,7 @@ html[data-kiosk-app="kiosk"] body.gallery-album-index #tiles .tile {
   gap: var(--docs-gap, 16px);
   min-width: 0;
   min-height: 0;
-  height: 100%;
+  height: var(--docs-card-height, 280px);
   width: 100% !important;
   max-width: none !important;
   padding: var(--docs-pad, 20px);
@@ -53,7 +55,7 @@ html[data-kiosk-app="kiosk"] body.gallery-album-index #tiles .tile strong {
   margin: 0;
   text-align: left;
   color: var(--ev-text) !important;
-  font: 600 var(--docs-title, 28px)/1.2 var(--edu-admin-font, system-ui);
+  font: 600 var(--docs-title, 28px)/1.2 var(--edu-admin-font, system-ui) !important;
   overflow-wrap: anywhere;
 }
 html[data-kiosk-app="kiosk"] body.gallery-album-index #tiles .tile::after {
@@ -61,6 +63,12 @@ html[data-kiosk-app="kiosk"] body.gallery-album-index #tiles .tile::after {
   margin-top: auto;
   color: var(--ev-muted) !important;
   font: 400 var(--docs-label, 20px)/1.3 var(--edu-admin-font, system-ui);
+}
+@media (max-width: 900px) {
+  html[data-kiosk-app="kiosk"] body.gallery-album-index #tiles:not(.edu-paged-panel),
+  html[data-kiosk-app="kiosk"] body.gallery-album-index #tiles .page-action-group {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @media (max-width: 620px) {
   html[data-kiosk-app="kiosk"] body.gallery-album-index #tiles:not(.edu-paged-panel),

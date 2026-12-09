@@ -185,7 +185,14 @@
     return url&&root.EduvizeOutputModes&&(item.type==='document'||identify(url.href)||isImageViewer(url.href))?root.EduvizeOutputModes.url(url,root.EduvizeOutputModes.mode()==='web'?'web':'kiosk'):url;
   }
   async function resolveForOpen(item,base){
-    const url=resolveForOutput(item,base);if(!url)return null;if(canonicalOutput(url.href))return await root.EduvizeKioskCanonicalRuntime?.preparePreview?.(url)||url;
+    let url=resolveForOutput(item,base);
+    if(item.type==='app'&&item.target==='day-progress'&&new URLSearchParams(root.location.search).get('preview')==='1'){
+      // The saved Day settings may have a newer publication than a button's
+      // former URL. Resolve within the selected school profile before opening.
+      const current=await resolveOutput(item);
+      url=canonicalOutput(current.url);
+    }
+    if(!url)return null;if(canonicalOutput(url.href))return await root.EduvizeKioskCanonicalRuntime?.preparePreview?.(url)||url;
     if(item.type!=='url'||identify(item.target)||isImageViewer(url.href))return url;
     const result=await probeImage(url.href)?imageViewer(url.href,base):url;return isImageViewer(result.href)&&root.EduvizeOutputModes?.mode()==='web'?root.EduvizeOutputModes.url(result,'web'):result;
   }

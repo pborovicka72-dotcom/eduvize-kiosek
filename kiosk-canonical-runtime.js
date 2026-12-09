@@ -2,6 +2,15 @@
 (function(root){'use strict';
 const policies={'menu':'/jidelnicek/published.html','weather':'/pocasi/published','transport':'/eduvize-jizdni-rady/published.html','holidays':'/eduvize-svatky/published.html','wisdom':'/eduvize-moudrost-dne/published.html','documents':'/eduvize-dokumenty/published.html','news':'/aktuality/published','school-systems':'/skolni-systemy/published.html','day-progress':'/prubeh-dne/','school-calendar':'/eduvize-skolni-kalendar/published.html','gallery':'/eduvize-styly/fotogalerie/published.html'};
 let current=null,client=null,host=null,runtime=null,stopped=false,epoch=0,activeChild=null,previewChild=null;
+const previewSnapshots=new Map();
+function previewSnapshot(id){
+ const cached=previewSnapshots.get(id);
+ if(cached&&Date.now()-cached.at<60000)return cached.promise;
+ const promise=root.EduvizeOutputClient.create({origin:location.origin}).getPublicOutput(id);
+ previewSnapshots.set(id,{promise,at:Date.now()});
+ promise.catch(()=>{if(previewSnapshots.get(id)?.promise===promise)previewSnapshots.delete(id);});
+ return promise;
+}
 const activeFrame=()=>root.EduvizeKioskFramePool?.active()||document.getElementById('contentFrame');
 let remoteControls=[];
 // One kiosk session may revisit a published child many times. Keep only verified
@@ -103,7 +112,7 @@ async function preparePreview(url){
  const target=new URL(url,location.href),match=target.origin===location.origin&&/^\/o\/([a-f0-9]{32})$/.exec(target.pathname);
  const id=match&&!target.search&&!target.hash?match[1]:target.origin===location.origin&&!target.hash&&target.searchParams.size===1?target.searchParams.get('edu-output'):null;
  if(!/^[a-f0-9]{32}$/.test(id||''))return;
- const snapshot=await root.EduvizeOutputClient.create({origin:location.origin}).getPublicOutput(id);
+ const snapshot=await previewSnapshot(id);
  if(snapshot?.id!==id||!['web','nsp','kiosk'].includes(snapshot.presentation?.mode))throw Error('Neplatný formát náhledu aplikace.');
  if(snapshot.presentation.mode==='kiosk'&&(snapshot.presentation.geometry?.registryId!=='kiosk-viewport'||snapshot.presentation.geometry.registryVersion!==1||!(snapshot.presentation.geometry.width>=240)||!(snapshot.presentation.geometry.height>=240)))throw Error('Neplatný formát náhledu aplikace.');
  const renderer=new URL(policy(snapshot.appId).path,location.origin);renderer.searchParams.set('edu-output',id);
@@ -118,6 +127,13 @@ async function preparePreview(url){
   try{frame.contentWindow?.dispatchEvent(new Event('resize'));}catch{}
  });
  return renderer;
+}
+function primePreview(url){
+ if(new URLSearchParams(location.search).get('preview')!=='1')return Promise.resolve();
+ let target;try{target=new URL(url,location.href);}catch{return Promise.resolve();}
+ const match=target.origin===location.origin&&/^\/o\/([a-f0-9]{32})$/.exec(target.pathname);
+ if(!match||target.search||target.hash)return Promise.resolve();
+ return previewSnapshot(match[1]).then(()=>{});
 }
 root.addEventListener('resize',scheduleChildFit);
 activeFrame()?.addEventListener('load',scheduleChildFit);
@@ -331,5 +347,5 @@ function attach(native){
  runtime=root.EduvizeOutputRuntime.start({appId:'kiosk',outputId:current.snapshot.id,render(snapshot){if(stopped)return;if(snapshot.publishedRevision!==current.snapshot.publishedRevision){activeChild=null;epoch++;root.dispatchEvent(new Event('eduvize-kiosk-remote-stop'));}if(snapshot.publishedRevision!==current.snapshot.publishedRevision){warmChildren.clear();warmValues.clear();}current={snapshot,projection:project(snapshot)};native.apply(structuredClone(current.projection.config));root.setTimeout(warmAll,0);},clear,onReady(){if(stopped)return;paint('ready');void verifyActiveChild();},onError:pendingError});
  root.addEventListener('pagehide',()=>{runtime.stop();clear();},{once:true});
 }
-root.EduvizeKioskCanonicalRuntime=Object.freeze({load,wrap,resolve,prepare,resolveLink,attach,activate,remoteSnapshot,previewRemoteSnapshot,activatePreviewControl,unavailable:childUnavailable,childOwnsFormat,embeddedPresentationFor,preparePreview,warmValue:readWarm,warmData:warmDataForPath,identity:()=>!stopped&&current?.projection.identity});
+root.EduvizeKioskCanonicalRuntime=Object.freeze({load,wrap,resolve,prepare,resolveLink,attach,activate,remoteSnapshot,previewRemoteSnapshot,activatePreviewControl,unavailable:childUnavailable,childOwnsFormat,embeddedPresentationFor,preparePreview,primePreview,warmValue:readWarm,warmData:warmDataForPath,identity:()=>!stopped&&current?.projection.identity});
 })(window);

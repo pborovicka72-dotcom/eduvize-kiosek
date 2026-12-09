@@ -45,6 +45,7 @@
     const frame=document.createElement('iframe');
     frame.className='kiosk-cached-frame';frame.title=item.label||'Připravená aplikace';
     frame.referrerPolicy='strict-origin-when-cross-origin';
+    frame.setAttribute('scrolling','yes');
     frame.setAttribute('sandbox',details.sandbox||'allow-scripts allow-same-origin allow-forms');
     frame.setAttribute('allow',details.allow||'autoplay; fullscreen');
     frame.style.opacity='0';frame.style.pointerEvents='none';

@@ -30,6 +30,8 @@
  }
  function warm(items,resolve,readyCheck){
   if(!document.body.classList.contains('menu-layout'))return;
+  const wanted=new Set(items.filter(item=>item.type==='app'||item.type==='document').map(item=>item.id||[item.type,item.target,item.appUrl].join(':')));
+  for(const entry of entries.values())if(entry!==active&&!wanted.has(entry.key))remove(entry);
   for(const item of items){
    if(item.type!=='app'&&item.type!=='document')continue;
    const key=item.id||[item.type,item.target,item.appUrl].join(':');

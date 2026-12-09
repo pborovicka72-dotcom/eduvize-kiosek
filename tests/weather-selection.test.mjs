@@ -16,7 +16,7 @@ const tiles=[regular,station].map(item=>({dataset:{buttonKey:apps.buttonKey(item
 const frame={src:'',classList:{remove(){},add(){}},dataset:{}};
 Object.assign(scope,{config:{menuLayout:true,pages:[{id:'home',buttons:[regular,station]}]},
 document:{body:{classList:{contains(){return true;},toggle(){},add(){},remove(){}}},documentElement:{style:{setProperty(){}}}},
-$:id=>id==='tiles'?{querySelectorAll:()=>tiles}:id==='contentFrame'?frame:{classList:{add(){},remove(){}}},
+$:id=>id==='tiles'?{querySelectorAll:()=>tiles}:id==='contentFrame'?frame:{classList:{add(){},remove(){}}},activeFrame:()=>frame,
 draw(){},updateNav(){},navigateFrame:url=>{frame.src=url;},currentOutputUrl:value=>new URL(value),openRequest:0});
 vm.runInNewContext(source,scope);
 for(const item of [station,regular,station]){

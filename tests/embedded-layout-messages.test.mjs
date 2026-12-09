@@ -7,7 +7,7 @@ const code=html.slice(start,html.indexOf("window.addEventListener('resize',syncE
 const messages=[];let height=500;
 const frame={src:'https://weather.example/display',classList:{contains:()=>false},getBoundingClientRect:()=>({width:1000,height:700}),contentWindow:{postMessage(data){messages.push(data);}}};
 const nav={getBoundingClientRect:()=>({height})};
-const context={document:{body:{classList:{contains:()=>true}}},window:{EduvizeTileNavigation:{layout:()=>({rows:5})}},$:id=>id==='tiles'?nav:frame,kioskHeaderStyle:()=> 'light',config:{menuPosition:'left'},innerWidth:1280,innerHeight:720,getComputedStyle:()=>({rowGap:'0px',paddingTop:'0px',paddingBottom:'0px'})};
+const context={document:{body:{classList:{contains:()=>true}}},window:{EduvizeTileNavigation:{layout:()=>({rows:5})}},$:id=>id==='tiles'?nav:frame,activeFrame:()=>frame,kioskHeaderStyle:()=> 'light',config:{menuPosition:'left'},innerWidth:1280,innerHeight:720,getComputedStyle:()=>({rowGap:'0px',paddingTop:'0px',paddingBottom:'0px'})};
 vm.runInNewContext(code,context);
 for(let i=0;i<100;i++)context.syncEmbeddedHeader();
 assert.equal(messages.length,1,'Regular polling must not resend an identical layout');

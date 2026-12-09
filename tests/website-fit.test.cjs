@@ -6,7 +6,7 @@ function run({width=3840,menu=false,right=false,mode='kiosk',app=false,image=fal
  const values={},classes=new Set(menu?['menu-layout',...(right?['menu-right']:[])]:[]);
  const frame={src:'https://school.example/',dataset:{websiteZoom:String(userZoom)},classList:{contains:()=>false}};
  const wrap={clientWidth:width};const style={gridTemplateColumns:right?'2800px 600px':'600px 2800px',paddingLeft:'14px',paddingRight:'14px'};
- const context={URL,location:{href:'https://test.skola.eduvize.cz/eduvize-kiosek/'},inFrame:true,window:{EduvizeOutputModes:{mode:()=>mode},EduvizeKioskApps:{identify:()=>app,isImageViewer:()=>image}},$:()=>frame,getComputedStyle:()=>style,document:{body:{classList:{contains:x=>classes.has(x),toggle:(x,on)=>on?classes.add(x):classes.delete(x)}},documentElement:{style:{setProperty:(k,v)=>values[k]=v}},querySelector:()=>wrap}};
+ const context={URL,location:{href:'https://test.skola.eduvize.cz/eduvize-kiosek/'},inFrame:true,window:{EduvizeOutputModes:{mode:()=>mode},EduvizeKioskApps:{identify:()=>app,isImageViewer:()=>image}},$:()=>frame,activeFrame:()=>frame,getComputedStyle:()=>style,document:{body:{classList:{contains:x=>classes.has(x),toggle:(x,on)=>on?classes.add(x):classes.delete(x)}},documentElement:{style:{setProperty:(k,v)=>values[k]=v}},querySelector:()=>wrap}};
  vm.createContext(context);vm.runInContext(fn+'fitWebsite();fitWebsite();',context);return values;
 }
 assert.equal(Number(run()['--embedded-scale']),3812/1280);

@@ -21,12 +21,12 @@ assert.equal(page(many,0,12).slots,12);assert.equal(page(many,0,12).items.length
 assert.equal(context.window.EduvizeTileNavigation.grid(3,4).capacity,12);
 
 const {layout}=context.window.EduvizeTileNavigation;
-for(const [position,portrait,columns,rows,capacity] of [['left',false,2,5,10],['right',false,2,5,10],['top',false,7,1,7],['bottom',false,7,1,7],['left',true,1,9,9],['right',true,1,9,9],['top',true,5,2,10],['bottom',true,5,2,10]]){
+for(const [position,portrait,columns,rows,capacity] of [['left',false,2,6,12],['right',false,2,6,12],['top',false,7,1,7],['bottom',false,7,1,7],['left',true,1,9,9],['right',true,1,9,9],['top',true,5,2,10],['bottom',true,5,2,10]]){
  const setup=layout(position,portrait);assert.equal(setup.columns,columns);assert.equal(setup.rows,rows);assert.equal(setup.capacity,capacity);
  assert.equal(page(Array(capacity).fill(0),0,capacity).next,null);
  assert.equal(page(Array(capacity+1).fill(0),0,capacity).next,1);
 }
-for(const capacity of [7,9,10])for(const length of [8,10,11,19,30,50]){
+for(const capacity of [7,9,10,12])for(const length of [8,10,11,19,30,50]){
  const items=Array.from({length},(_,id)=>id),seen=[];
  for(let i=0;i<page(items,0,capacity).count;i++){
   const view=page(items,i,capacity);assert.ok(view.items.length+Number(view.previous!==null)+Number(view.next!==null)<=capacity);seen.push(...view.items);

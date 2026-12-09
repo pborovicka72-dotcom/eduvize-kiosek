@@ -2,6 +2,7 @@
 (function(root){'use strict';
 const policies={'menu':'/jidelnicek/published.html','weather':'/pocasi/published','transport':'/eduvize-jizdni-rady/published.html','holidays':'/eduvize-svatky/published.html','wisdom':'/eduvize-moudrost-dne/published.html','documents':'/eduvize-dokumenty/published.html','news':'/aktuality/published','school-systems':'/skolni-systemy/published.html','day-progress':'/prubeh-dne/','school-calendar':'/eduvize-skolni-kalendar/published.html','gallery':'/eduvize-styly/fotogalerie/published.html'};
 let current=null,client=null,host=null,runtime=null,stopped=false,epoch=0,activeChild=null,previewChild=null;
+const activeFrame=()=>root.EduvizeKioskFramePool?.active()||document.getElementById('contentFrame');
 let remoteControls=[];
 // One kiosk session may revisit a published child many times. Keep only verified
 // public replies in memory; the normal network path remains the cold-start path.
@@ -83,7 +84,7 @@ function previewOutputId(frame){
  }catch{return null;}
 }
 function fitActiveChild(){
- const frame=document.getElementById('contentFrame');
+ const frame=activeFrame();
  if(!frame)return;
  for(const name of ['width','height','transform','transformOrigin','alignSelf','justifySelf','maxWidth','maxHeight'])frame.style[name]='';
  const presentation=activeChild?.presentation||(previewChild?.id===previewOutputId(frame)?previewChild.presentation:null);
@@ -109,7 +110,7 @@ async function preparePreview(url){
  if(!match&&target.href!==renderer.href)throw Error('Neplatný odkaz náhledu aplikace.');
  previewChild={id,appId:snapshot.appId,presentation:snapshot.presentation};
  scheduleChildFit();
- const frame=document.getElementById('contentFrame');
+ const frame=activeFrame();
  frame?.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms');
  frame?.setAttribute('allow','autoplay; fullscreen');
  if(frame?.src===renderer.href)root.requestAnimationFrame(()=>{
@@ -119,7 +120,7 @@ async function preparePreview(url){
  return renderer;
 }
 root.addEventListener('resize',scheduleChildFit);
-document.getElementById('contentFrame')?.addEventListener('load',scheduleChildFit);
+activeFrame()?.addEventListener('load',scheduleChildFit);
 const wrapElement=document.querySelector('.wrap');if(wrapElement)new ResizeObserver(scheduleChildFit).observe(wrapElement);
 function policy(app){if(!policies[app])throw Error('Neznámá vložená aplikace.');return {path:policies[app],policyId:'registry-'+app+'-standalone-v1'};}
 function project(snapshot){return root.EduvizeKioskNativePublication.create(snapshot,{origin:location.origin,canonicalSlot:root.EduvizeOutputActions.canonicalSlot});}
@@ -136,7 +137,7 @@ function childUnavailable(){
  fitActiveChild();
  const preview=new URLSearchParams(location.search).get('preview')==='1';
  if(!preview&&!document.body.classList.contains('menu-layout')){document.getElementById('home')?.click();return;}
- const frame=document.getElementById('contentFrame');if(!frame)return;
+ const frame=activeFrame();if(!frame)return;
  frame.setAttribute('sandbox','');frame.setAttribute('allow','');
  frame.src='data:text/html;charset=utf-8,'+encodeURIComponent('<!doctype html><html lang="cs"><meta charset="utf-8"><style>html,body{height:100%;margin:0}body{display:grid;place-items:center;background:#fff;color:#20384a;font:600 1.3rem system-ui,sans-serif;text-align:center;padding:2rem;box-sizing:border-box}</style><p>'+(preview?'Náhled aplikace není momentálně dostupný. Zkontrolujte publikovaný výstup v její administraci.':'Výstup aplikace není momentálně dostupný. Zkuste tlačítko znovu.')+'</p></html>');
  frame.classList.remove('hidden');document.body.classList.add('frame-open');
@@ -185,7 +186,7 @@ async function resolveLink(value){
  const action=links.find(a=>a.type==='external'&&a.url===value);if(!action)throw Error('Odkaz není součástí publikovaného obsahu.');
  activeChild=null;
  scheduleChildFit();
- const frame=document.getElementById('contentFrame');frame.setAttribute('sandbox','allow-scripts allow-forms');frame.setAttribute('allow','');return new URL(action.url);
+ const frame=activeFrame();frame.setAttribute('sandbox','allow-scripts allow-forms');frame.setAttribute('allow','');return new URL(action.url);
 }
 function nestedKioskPage(frame,child){
  try{
@@ -197,13 +198,13 @@ function nestedKioskPage(frame,child){
  }catch{return false;}
 }
 function childOwnsFormat(url){
- const frame=document.getElementById('contentFrame');
+ const frame=activeFrame();
  if(frame&&nestedKioskPage(frame,frame.contentWindow))return true;
  if(activeChild)return activeChild.url===url;
  return !!frame&&(frame.dataset.currentUrl||frame.src)===url&&previewChild?.id===previewOutputId(frame);
 }
 function embeddedPresentationFor(child){
- const frame=document.getElementById('contentFrame');
+ const frame=activeFrame();
  if(stopped||!frame||frame.contentWindow!==child)return null;
  let published;
  if(nestedKioskPage(frame,child))published=current?.snapshot.presentation;
@@ -219,7 +220,7 @@ function embeddedPresentationFor(child){
  const orientation=width<height?'portrait':'landscape';
  return {mode:'kiosk',interaction:'interactive',kioskLayout:document.body.classList.contains('menu-layout')?'menu':'tiles',geometry:{registryId:'kiosk-viewport',registryVersion:1,orientation,width,height}};
 }
-async function resolve(item){
+async function resolveDetails(item,activate){
  if(stopped||!current)throw Error('Výstup není dostupný.');const ticket=epoch,s=current.snapshot;
  const button=s.payload.pages.flatMap(p=>p.buttons).find(b=>b.id===item.id);
  if(!button)throw Error('Akce není součástí publikovaného kiosku.');
@@ -240,11 +241,16 @@ async function resolve(item){
  else if(button.type==='media'){const m=s.media.find(m=>m.id===button.mediaId);if(!m||m.url!=='/api/public/v1/outputs/'+s.id+'/media/'+m.id)throw Error('Médium není součástí výstupu.');url=new URL(m.url,location.origin);sandbox='';allow='';}
  else throw Error('Neplatná cílová akce.');
  if(ticket!==epoch||stopped)throw Error('Publikace se změnila.');
- activeChild=['child-output','documents-library'].includes(button.type)?{button,url:url.href,presentation:childPresentation||{mode:'kiosk',interaction:'interactive'}}:null;
- const frame=document.getElementById('contentFrame');frame.setAttribute('sandbox',sandbox);frame.setAttribute('allow',allow);scheduleChildFit();return url;
+ if(activate){
+  activeChild=['child-output','documents-library'].includes(button.type)?{button,url:url.href,presentation:childPresentation||{mode:'kiosk',interaction:'interactive'}}:null;
+  for(const frame of new Set([document.getElementById('contentFrame'),activeFrame()])){frame.setAttribute('sandbox',sandbox);frame.setAttribute('allow',allow);}scheduleChildFit();
+ }
+ return {url,sandbox,allow};
 }
+function resolve(item){return resolveDetails(item,true).then(result=>result.url);}
+function prepare(item){return resolveDetails(item,false);}
 async function verifyActiveChild(){
- const active=activeChild,ticket=epoch;if(stopped||!active||document.getElementById('contentFrame').src!==active.url)return;
+ const active=activeChild,ticket=epoch;if(stopped||!active||activeFrame().src!==active.url)return;
  try{
   if(active.button.type==='documents-library'){
    const response=await fetch('/api/documents?edu-profile='+encodeURIComponent(active.button.publicProfile),{credentials:'same-origin',cache:'no-store'});
@@ -277,7 +283,7 @@ function childDetail(doc,appId){
 }
 function previewRemoteSnapshot(){
  remoteControls=[];
- const frame=document.getElementById('contentFrame'),id=frame&&previewOutputId(frame);
+ const frame=activeFrame(),id=frame&&previewOutputId(frame);
  if(!id||previewChild?.id!==id||frame.classList.contains('hidden'))return null;
  try{
   const doc=frame.contentDocument,url=doc?.location&&new URL(doc.location.href);
@@ -295,7 +301,7 @@ function visiblePublishedMenuItems(limit=80){
 }
 function remoteSnapshot(){
  if(stopped||!current)throw Error('Výstup není dostupný.');
- const frame=document.getElementById('contentFrame');
+ const frame=activeFrame();
  const open=!!frame&&!frame.classList.contains('hidden')&&document.body.classList.contains('frame-open');
  const child=open&&activeChild&&(frame.dataset.currentUrl||frame.src)===activeChild.url?activeChild:null;
  const navigation=[{id:'home',label:'Domů',active:!open}];
@@ -325,5 +331,5 @@ function attach(native){
  runtime=root.EduvizeOutputRuntime.start({appId:'kiosk',outputId:current.snapshot.id,render(snapshot){if(stopped)return;if(snapshot.publishedRevision!==current.snapshot.publishedRevision){activeChild=null;epoch++;root.dispatchEvent(new Event('eduvize-kiosk-remote-stop'));}if(snapshot.publishedRevision!==current.snapshot.publishedRevision){warmChildren.clear();warmValues.clear();}current={snapshot,projection:project(snapshot)};native.apply(structuredClone(current.projection.config));root.setTimeout(warmAll,0);},clear,onReady(){if(stopped)return;paint('ready');void verifyActiveChild();},onError:pendingError});
  root.addEventListener('pagehide',()=>{runtime.stop();clear();},{once:true});
 }
-root.EduvizeKioskCanonicalRuntime=Object.freeze({load,wrap,resolve,resolveLink,attach,activate,remoteSnapshot,previewRemoteSnapshot,activatePreviewControl,unavailable:childUnavailable,childOwnsFormat,embeddedPresentationFor,preparePreview,warmValue:readWarm,warmData:warmDataForPath,identity:()=>!stopped&&current?.projection.identity});
+root.EduvizeKioskCanonicalRuntime=Object.freeze({load,wrap,resolve,prepare,resolveLink,attach,activate,remoteSnapshot,previewRemoteSnapshot,activatePreviewControl,unavailable:childUnavailable,childOwnsFormat,embeddedPresentationFor,preparePreview,warmValue:readWarm,warmData:warmDataForPath,identity:()=>!stopped&&current?.projection.identity});
 })(window);

@@ -10,8 +10,13 @@
   revision=nextRevision;queue=[];active=null;
   for(const entry of entries.values())remove(entry);
  }
- function deactivate(){hide(active);active=null;}
+ function deactivate(){hide(active);active=null;base().classList.remove('hidden');}
  function current(){return active?.frame||base();}
+ function readyUrl(item){
+  const key=item.id||[item.type,item.target,item.appUrl].join(':');
+  const entry=entries.get(key);
+  return entry?.ready&&entry.revision===revision?new URL(entry.url,location.href):null;
+ }
  function activate(url){
   const entry=[...entries.values()].find(value=>value.ready&&value.url===url&&value.revision===revision);
   if(!entry)return false;
@@ -23,7 +28,8 @@
   return true;
  }
  function pump(){
-  while(running<3&&queue.length){
+  const limit=new URL(location.href).searchParams.get('preview')==='1'?2:3;
+  while(running<limit&&queue.length){
    const job=queue.shift();running++;
    Promise.resolve().then(job).catch(()=>{}).finally(()=>{running--;pump();});
   }
@@ -52,7 +58,9 @@
     entry.frame=frame;entry.url=url;
     document.querySelector('.wrap').append(frame);
     frame.src=url;
-    await new Promise((finish,reject)=>{
+    // Continue preparing the next button while this iframe finishes loading.
+    // Waiting here made two slow sources block every other menu button.
+    void new Promise((finish,reject)=>{
      let timer,loaded=false,settled=false,deadline=Date.now()+90000;
      const check=()=>{
       if(settled)return;
@@ -68,5 +76,5 @@
   }
   pump();
  }
- root.EduvizeKioskFramePool=Object.freeze({active:current,activate,deactivate,reset,warm});
+ root.EduvizeKioskFramePool=Object.freeze({active:current,activate,deactivate,reset,warm,readyUrl});
 })(window);

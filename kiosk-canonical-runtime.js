@@ -107,7 +107,7 @@ function fitActiveChild(){
  try{frame.contentWindow?.dispatchEvent(new Event('resize'));}catch{}
 }
 function scheduleChildFit(){root.requestAnimationFrame(fitActiveChild);}
-async function preparePreview(url){
+async function preparePreview(url,passive=false){
  if(new URLSearchParams(location.search).get('preview')!=='1')return;
  const target=new URL(url,location.href),match=target.origin===location.origin&&/^\/o\/([a-f0-9]{32})$/.exec(target.pathname);
  const id=match&&!target.search&&!target.hash?match[1]:target.origin===location.origin&&!target.hash&&target.searchParams.size===1?target.searchParams.get('edu-output'):null;
@@ -117,6 +117,7 @@ async function preparePreview(url){
  if(snapshot.presentation.mode==='kiosk'&&(snapshot.presentation.geometry?.registryId!=='kiosk-viewport'||snapshot.presentation.geometry.registryVersion!==1||!(snapshot.presentation.geometry.width>=240)||!(snapshot.presentation.geometry.height>=240)))throw Error('Neplatný formát náhledu aplikace.');
  const renderer=new URL(policy(snapshot.appId).path,location.origin);renderer.searchParams.set('edu-output',id);
  if(!match&&target.href!==renderer.href)throw Error('Neplatný odkaz náhledu aplikace.');
+ if(passive)return renderer;
  previewChild={id,appId:snapshot.appId,presentation:snapshot.presentation};
  scheduleChildFit();
  const frame=activeFrame();

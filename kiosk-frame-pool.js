@@ -76,7 +76,7 @@
      if(entries.get(itemKey)!==entry||entry.status==='ready')return;
      clearTimeout(entry.checkTimer);
      try{if(readyCheck(frame)){report(entry,'ready');return;}}catch{}
-     if(Date.now()-loadingStarted>20000){report(entry,'ready');return;}
+     if(Date.now()-loadingStarted>20000){report(entry,'error','Obsah se nepodařilo připravit. Zkuste tlačítko znovu.');return;}
      entry.checkTimer=setTimeout(check,150);
     }
     frame.addEventListener('load',check);

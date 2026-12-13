@@ -33,7 +33,7 @@
    frame.setAttribute('sandbox',entry.details.sandbox||'allow-scripts allow-same-origin allow-forms');
    frame.setAttribute('allow',entry.details.allow||'autoplay; fullscreen');
    frame.style.opacity='0';frame.style.pointerEvents='none';entry.frame=frame;
-   document.querySelector('.wrap').append(frame);frame.src=url;
+   const wrap=document.querySelector('.wrap');wrap.insertBefore(frame,document.getElementById('navigationActions'));frame.src=url;
   }
   hide(active);active=entry;
   entry.frame.dataset.currentUrl=url;entry.frame.classList.remove('hidden');

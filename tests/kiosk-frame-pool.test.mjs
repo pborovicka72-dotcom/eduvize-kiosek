@@ -5,10 +5,11 @@ import vm from 'node:vm';
 function classes(){const values=new Set();return {add:value=>values.add(value),remove:value=>values.delete(value),contains:value=>values.has(value)};}
 const base={classList:classes()};
 const children=[];
+const footer={id:'navigationActions'};
 const document={
  body:{classList:{contains:value=>value==='menu-layout'}},
- getElementById:id=>id==='contentFrame'?base:null,
- querySelector:selector=>selector==='.wrap'?{append:frame=>children.push(frame)}:null,
+ getElementById:id=>id==='contentFrame'?base:id==='navigationActions'?footer:null,
+ querySelector:selector=>selector==='.wrap'?{insertBefore:(frame,before)=>{assert.equal(before,footer);children.push(frame)}}:null,
  createElement:()=>{
   const handlers={};
   const frame={classList:classes(),style:{},dataset:{},setAttribute(){},addEventListener:type=>{handlers[type]=()=>{};},remove(){const i=children.indexOf(frame);if(i>=0)children.splice(i,1);}};

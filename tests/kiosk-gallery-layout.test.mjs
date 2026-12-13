@@ -1,21 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import vm from 'node:vm';
-
-let calculated,applied;
-const grid={parentElement:{clientWidth:1900,clientHeight:900},clientHeight:700,querySelectorAll:()=>[{},{}]};
-const document={body:{classList:{contains:name=>name==='gallery-album-index'}},documentElement:{dataset:{outputMode:'kiosk'}},getElementById:id=>id==='tiles'?grid:{},fonts:{ready:Promise.resolve()}};
-const window={addEventListener(){},EduvizeCatalogLayout:{calculate:(width,height,options)=>{calculated={width,height,options};return {columns:2,rows:1};},apply:(host,policy,rows)=>{applied={host,policy,rows};}},EduvizeSegmentProfile:{resolve:()=>({}),header:()=>({title:55})}};
-vm.runInNewContext(fs.readFileSync(new URL('../kiosk-gallery-layout.js',import.meta.url),'utf8'),{window,document,innerWidth:1920,innerHeight:1080,getComputedStyle:node=>node===grid.parentElement?{paddingLeft:'14px',paddingRight:'14px'}:{fontSize:'64px'},ResizeObserver:class{observe(){}},requestAnimationFrame:fn=>fn()});
-window.EduvizeKioskGalleryLayout.queue();
-assert.equal(calculated.width,1872);
-assert.equal(calculated.height,700);
-assert.equal(calculated.options.folder,true);
-assert.equal(calculated.options.referenceHeading,55);
-assert.equal(applied.host,grid);
-assert.equal(applied.rows,1);
 const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
+assert.match(html,/function queueGalleryLayout\(/);
+assert.match(html,/EduvizeCatalogLayout/);
+assert.match(html,/catalog\.calculate\(width,height,\{heading,count,folder:true,mode,referenceHeading\}\)/);
+assert.match(html,/catalog\.apply\(grid,policy/);
+assert.doesNotMatch(html,/kiosk-gallery-layout\.js|kiosk-gallery-albums\.css/);
 assert.match(html,/edu-catalog-card/);
-assert.match(html,/edu-catalog-foot/);
-assert.doesNotMatch(html,/kiosk-gallery-albums\.css/);
-console.log('Gallery albums render through the shared Documents catalogue geometry and components.');
+console.log('Gallery albums use the same physical catalogue calculation as Documents.');

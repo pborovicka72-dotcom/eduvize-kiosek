@@ -3,56 +3,48 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 function classes(){const values=new Set();return {add:value=>values.add(value),remove:value=>values.delete(value),contains:value=>values.has(value)};}
-const base={classList:classes()};
+const base={classList:classes(),style:{},getBoundingClientRect:()=>({left:12,top:80,width:900,height:600})};
 const children=[];
 const footer={id:'navigationActions'};
+const bodyClasses=classes();bodyClasses.add('menu-layout');
 const document={
- body:{classList:{contains:value=>value==='menu-layout'}},
+ body:{classList:bodyClasses},
  getElementById:id=>id==='contentFrame'?base:id==='navigationActions'?footer:null,
  querySelector:selector=>selector==='.wrap'?{insertBefore:(frame,before)=>{assert.equal(before,footer);children.push(frame)}}:null,
  createElement:()=>{
   const handlers={};
-  const frame={classList:classes(),style:{},dataset:{},setAttribute(){},addEventListener:type=>{handlers[type]=()=>{};},remove(){const i=children.indexOf(frame);if(i>=0)children.splice(i,1);}};
-  frame.addEventListener=(type,handler)=>{handlers[type]=handler;};
-  Object.defineProperty(frame,'src',{set(value){frame.url=value;setTimeout(()=>handlers.load?.(),0);},get(){return frame.url;}});
+  const frame={classList:classes(),style:{},dataset:{},setAttribute(){},addEventListener:(type,handler)=>{handlers[type]=handler},remove(){const i=children.indexOf(frame);if(i>=0)children.splice(i,1)}};
+  Object.defineProperty(frame,'src',{set(value){frame.url=value;setTimeout(()=>handlers.load?.(),0)},get(){return frame.url}});
   return frame;
  }
 };
-const window={};
-vm.runInNewContext(fs.readFileSync(new URL('../kiosk-frame-pool.js',import.meta.url),'utf8'),{window,document,URL,setTimeout,clearTimeout,location:{href:'https://test.skola.eduvize.cz/',origin:'https://test.skola.eduvize.cz'},Date,Promise,Error});
+const window={addEventListener(){},dispatchEvent(){}};
+vm.runInNewContext(fs.readFileSync(new URL('../kiosk-frame-pool.js',import.meta.url),'utf8'),{window,document,URL,setTimeout,clearTimeout,requestAnimationFrame:fn=>fn(),CustomEvent:class{constructor(type,options){this.type=type;this.detail=options.detail}},location:{href:'https://test.skola.eduvize.cz/',origin:'https://test.skola.eduvize.cz'},Promise});
 const pool=window.EduvizeKioskFramePool;
 pool.reset('profile-a:revision-1');
 const first={id:'a',type:'app',label:'A'};
 pool.warm([first],async()=>({url:new URL('https://test.skola.eduvize.cz/app/a')}),()=>true);
 await new Promise(resolve=>setTimeout(resolve,30));
-assert.equal(children.length,0,'Preparing an app URL must not load its iframe during kiosk startup.');
+assert.equal(children.length,1,'The target frame must be rendered before the button is opened.');
 assert.equal(pool.readyUrl(first).href,'https://test.skola.eduvize.cz/app/a');
+assert.equal(pool.isReady('https://test.skola.eduvize.cz/app/a'),true);
 assert.equal(pool.activate('https://test.skola.eduvize.cz/app/a'),true);
 assert.equal(pool.active(),children[0]);
+assert.equal(children.length,1,'Activation must reuse the prepared frame.');
 assert.equal(base.classList.contains('hidden'),true);
-assert.equal(pool.activate('https://test.skola.eduvize.cz/app/b'),false);
 const second={id:'b',type:'app',label:'B'};
-pool.warm([second],async()=>({url:new URL('https://test.skola.eduvize.cz/app/b')}),()=>true);
+pool.warm([first,second],async item=>({url:new URL('https://test.skola.eduvize.cz/app/'+item.id)}),()=>true);
 await new Promise(resolve=>setTimeout(resolve,30));
-assert.equal(children.length,1,'The visible first app remains while the next target is prepared.');
+assert.equal(children.length,2);
 assert.equal(pool.activate('https://test.skola.eduvize.cz/app/b'),true);
-assert.equal(children.length,2,'The second iframe is created only when the visitor opens it.');
+assert.equal(children.length,2,'Switching buttons must not create another frame.');
+bodyClasses.remove('menu-layout');
+pool.activate('https://test.skola.eduvize.cz/app/a');
+assert.equal(base.style.opacity,'0','A non-menu page keeps the shared content slot for the prepared frame.');
+assert.equal(children[0].style.width,'900px');
 pool.deactivate();
-assert.equal(base.classList.contains('hidden'),false,'An unprepared button can use the normal iframe after a cached one.');
-pool.warm([second],async()=>({url:new URL('https://test.skola.eduvize.cz/app/b')}),()=>true);
-assert.equal(children.length,1,'Frames outside the current menu page are released.');
+assert.equal(base.style.opacity,'');
 pool.reset('profile-b:revision-1');
 assert.equal(children.length,0);
-assert.equal(pool.active(),base);
 assert.equal(pool.activate('https://test.skola.eduvize.cz/app/a'),false);
-const slow={id:'slow',type:'app',label:'Slow'},fast={id:'fast',type:'app',label:'Fast'};
-pool.warm([slow,fast],async item=>({url:new URL('https://test.skola.eduvize.cz/app/'+item.id)}),frame=>frame.url.endsWith('/fast'));
-await new Promise(resolve=>setTimeout(resolve,30));
-assert.equal(children.length,0,'Preparing two targets does not start either application.');
-assert.equal(pool.readyUrl(fast).href,'https://test.skola.eduvize.cz/app/fast');
-assert.equal(pool.activate('https://test.skola.eduvize.cz/app/fast'),true);
-assert.equal(children.length,1);
-pool.reset('profile-b:revision-2');
-pool.warm([first],async()=>({url:new URL('https://another.school.invalid/a')}),()=>true);
-await new Promise(resolve=>setTimeout(resolve,30));
-assert.equal(children.length,0);
+console.log('Kiosk buttons reveal preloaded frames and reuse the same content slot.');

@@ -109,14 +109,21 @@ async function refreshGallerySources(){
 const previewOutputCache=new Map();let previewSendRevision=0;
 async function resolvedPreviewSnapshot(snapshot,onUpdate){
  const profile=window.EduvizeAdminAuth.status().profileId;
- const tasks=[];
- for(const page of snapshot.pages||[])for(const button of page.buttons||[]){
+ const jobs=[];
+ const pages=[...(snapshot.pages||[])].sort((a,b)=>Number(b.id===snapshot.previewPage)-Number(a.id===snapshot.previewPage));
+ for(const page of pages)for(const button of page.buttons||[]){
   if(button.type!=='app'||button.target==='documents'||button.target==='gallery'&&!['album','website'].includes(button.gallerySourceType)||window.EduvizeKioskApps.canonicalOutput(button.appUrl))continue;
   const key=JSON.stringify([profile,button.target,button.schoolView||'',button.appUrl]);
-  if(!previewOutputCache.has(key))previewOutputCache.set(key,window.EduvizeKioskApps.resolveOutput(button,{prepare:false}).then(row=>({url:row.url})).catch(error=>({error:error.message})));
-  tasks.push(previewOutputCache.get(key).then(result=>{if(result.url)button.appUrl=result.url;else button.previewError=result.error||'Publikovaný výstup není dostupný.';onUpdate?.();}));
+  jobs.push(async()=>{
+   if(!previewOutputCache.has(key))previewOutputCache.set(key,window.EduvizeKioskApps.resolveOutput(button,{prepare:false}).then(row=>({url:row.url})).catch(error=>({error:error.message})));
+   const result=await previewOutputCache.get(key);
+   if(result.url)button.appUrl=result.url;else button.previewError=result.error||'Publikovaný výstup není dostupný.';
+   onUpdate?.();
+  });
  }
- await Promise.all(tasks);return snapshot;
+ let cursor=0;
+ await Promise.all(Array.from({length:Math.min(3,jobs.length)},async()=>{while(cursor<jobs.length)await jobs[cursor++]();}));
+ return snapshot;
 }
 function withoutDraftButtons(snapshot){for(const page of snapshot.pages||[])page.buttons=(page.buttons||[]).filter(button=>!window.EduvizeKioskApps.draftPlaceholder(button));return snapshot;}
 function syncPreviewFrame(target){if(!profileConfigReady)return;const allFrames=[kioskSegmentHost?.querySelector('iframe')].filter(Boolean);const frames=target?.contentWindow?[target]:allFrames;if(!frames.length)return;const snapshot=withGalleryPreview(withoutDraftButtons(window.EduvizeKioskWeather.projectSchool(normalizeKioskConfig(structuredClone(c)),schoolIdentity)));snapshot.pages.find(p=>p.id===current).subtitle=$('subtitle').value;snapshot.idleSeconds=0;snapshot.showLogo=$('showInfoPanel').checked;snapshot.tileCount=window.EduvizeTileNavigation.area($('tileCount').value).capacity;snapshot.menuPosition=$('menuPosition').value;snapshot.menuLayout=$('menuLayout').value!=='tiles';snapshot.defaultApp=$('defaultApp').value;snapshot.previewPage=current;

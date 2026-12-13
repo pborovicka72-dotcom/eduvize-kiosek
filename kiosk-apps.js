@@ -17,7 +17,7 @@
   });
   const names=Object.freeze({gallery:'Fotogalerie','school-calendar':'Školní kalendář','day-progress':'Průběh dne',menu:'Jídelníček','school-systems':'Školní informační systémy',weather:'Počasí',holidays:'Svátky a jmeniny',transport:'Jízdní řády',wisdom:'Moudrost dne',documents:'Dokumenty školy',news:'Aktuality školy'});
   function draftPlaceholder(item){return ['app','document','image','url'].includes(item?.type)&&String(item.label||'').trim()==='Nové tlačítko'&&['','https://'].includes(String(item.target||'').trim());}
-  function selectApp(item,app){if(!urls[app])return;item.type='app';item.target=app;item.label=names[app];delete item.appUrl;delete item.schoolView;if(app==='gallery')item.gallerySourceType='album';else delete item.gallerySourceType;}
+  function selectApp(item,app){if(!urls[app])return;item.type='app';item.target=app;item.label=names[app];delete item.appUrl;delete item.schoolView;delete item.gallerySourceType;}
 
   const schoolViews=Object.freeze({overview:'Školní přehled',teacher_overview:'Přehled učitelů',timetable:'Rozvrhy tříd · aktuální',permanent:'Rozvrhy tříd · stálé',teacher_timetable:'Rozvrhy učitelů · aktuální',teacher_permanent:'Rozvrhy učitelů · stálé',changes:'Suplování',staffchanges:'Náhrady učitelů',guards:'Změny dozorů',events:'Události',notices:'Oznámení',substitution_overview:'Přehled suplování'});
   const schoolProviders=Object.freeze({bakalari:'Bakaláři',edupage:'EduPage',edookit:'Edookit',skolaonline:'Škola OnLine'});
@@ -382,7 +382,7 @@
    if(item.target==='gallery'){
     const typeLabel=document.createElement('label'),type=document.createElement('select'),sourceLabel=document.createElement('label'),source=document.createElement('select'),note=document.createElement('p');
     typeLabel.className=sourceLabel.className='edu-admin__field';typeLabel.textContent='Zdroj fotogalerie';sourceLabel.textContent='Album nebo webová galerie';
-    if(!['album','website'].includes(item.gallerySourceType))type.add(new Option('Všechna zveřejněná alba','all'));
+    type.add(new Option('Všechna zveřejněná alba','all'));
     type.add(new Option('Album uložené v Eduvizi','album'));type.add(new Option('Galerie na webu školy','website'));
     type.value=item.gallerySourceType||'all';typeLabel.append(type);sourceLabel.append(source);
     note.className='edu-admin__hint kiosk-app-source-note';note.setAttribute('role','status');host.append(typeLabel,sourceLabel,note);
@@ -400,7 +400,7 @@
       note.textContent=result.items.length?'':'V aplikaci Fotogalerie zatím není uložené album pro tento zdroj.';
      }catch(error){if(current===request&&note.isConnected)note.textContent='Zdroje se nepodařilo načíst: '+error.message;}
     };
-    type.onchange=()=>{item.gallerySourceType=type.value==='all'?undefined:type.value;delete item.appUrl;onChange();void refresh();};
+    type.onchange=()=>{item.gallerySourceType=type.value==='all'?undefined:type.value;delete item.appUrl;onChange();if(type.value==='all')root.EduvizeKioskGalleryPreview?.refresh();void refresh();};
     source.onchange=()=>{item.appUrl=source.value;onChange();};
     void refresh();return;
    }

@@ -234,7 +234,7 @@
    const rank={kiosk:3,web:2,nsp:1};
    return (rank[a.mode]||0)-(rank[b.mode]||0)||a.publishedAt.localeCompare(b.publishedAt)||a.id.localeCompare(b.id);
   }
-  async function outputChoices(appId){
+  async function outputChoicesUncached(appId){
    if(!Object.hasOwn(names,appId))throw Error('Neznámá aplikace.');
    const auth=root.EduvizeAdminAuth;await auth?.ready;const state=auth?.status();
    const token=auth?.getToken('configurations');
@@ -245,12 +245,18 @@
    for(let page=0;;page++){
     if(page>=100)throw Error('Seznam výstupů je příliš dlouhý.');check();const data=await client.listOutputs({appId:appId==='documents'?'all':appId,profileId:state.profileId,after,limit:100});check();
     if(!data||!Array.isArray(data.items)||data.items.length>100||!(data.nextCursor===null||/^[a-f0-9]{32}$/.test(data.nextCursor||'')))throw Error('Neplatná stránka výstupů.');
-    for(const row of data.items){
+    const snapshots=Array(data.items.length);
+    for(let start=0;start<data.items.length;start+=8){
+     await Promise.all(data.items.slice(start,start+8).map(async(row,index)=>{
+      if(row?.schemaVersion===1&&row.profileId===state.profileId&&/^[a-f0-9]{32}$/.test(row.id||'')&&row.state==='published'&&row.archived!==true)snapshots[start+index]=await client.getPublicOutput(row.id);
+     }));check();
+    }
+    for(const [index,row] of data.items.entries()){
      if(row?.schemaVersion!==1||row.profileId!==state.profileId||!/^[a-f0-9]{32}$/.test(row.id||''))throw Error('Výstup nepatří vybranému profilu.');
      if(row.appId!==appId){if(appId==='documents')continue;throw Error('Výstup nepatří vybrané aplikaci.');}
      if(row.state!=='published'||row.archived===true)continue;
      if(row.url!==root.location.origin+'/o/'+row.id||!canonicalOutput(row.url)||!Number.isSafeInteger(row.publishedRevision)||row.publishedRevision<0)throw Error('Neplatný publikovaný výstup.');
-     const snapshot=await client.getPublicOutput(row.id);check();if(snapshot?.schemaVersion!==1||snapshot.id!==row.id||snapshot.appId!==appId||snapshot.publishedRevision!==row.publishedRevision)throw Error('Publikovaný výstup se během načítání změnil.');
+     const snapshot=snapshots[index];check();if(snapshot?.schemaVersion!==1||snapshot.id!==row.id||snapshot.appId!==appId||snapshot.publishedRevision!==row.publishedRevision)throw Error('Publikovaný výstup se během načítání změnil.');
      if(!['kiosk','web','nsp'].includes(snapshot.presentation?.mode))continue;
      const weatherVariant=appId==='weather'?snapshot.payload?.weatherStyle:'';
      if(appId==='weather'&&!['standard','station'].includes(weatherVariant))throw Error('Publikované počasí nemá platný typ zobrazení.');
@@ -272,6 +278,15 @@
     if(!previous||preferredOutput(candidate,previous)>0)sources.set(candidate.sourceKey,candidate);
    }
    return {items:[...sources.values()],allItems:[...items.values()],check};
+  }
+  const choiceFlights=new Map();
+  function outputChoices(appId){
+   const profileId=root.EduvizeAdminAuth?.status?.().profileId||'';
+   const key=appId+':'+profileId,existing=choiceFlights.get(key);
+   if(existing)return existing;
+   const flight=outputChoicesUncached(appId);choiceFlights.set(key,flight);
+   flight.finally(()=>{if(choiceFlights.get(key)===flight)choiceFlights.delete(key);}).catch(()=>{});
+   return flight;
   }
   async function galleryOutputs(kind='album',prepare=false){
    let result=await outputChoices('gallery');result.check();
@@ -340,8 +355,8 @@
   }
   async function resolveOutput(item,{prepare=true}={}){
    if(item.type!=='app'||!Object.hasOwn(names,item.target))throw Error('Vyberte aplikaci Eduvize.');
-   let result=await outputChoices(item.target);result.check();
-   let selected=pickPublished(item,result,item.target==='school-systems'?await currentSchoolSystem():null);
+   const [initial,schoolSystem]=await Promise.all([outputChoices(item.target),item.target==='school-systems'?currentSchoolSystem():Promise.resolve(null)]);let result=initial;result.check();
+   let selected=pickPublished(item,result,schoolSystem);
    if(!selected&&item.target==='gallery'){
     const galleries=await galleryOutputs(item.gallerySourceType==='website'?'website':'album',prepare);galleries.check();
     selected=pickPublished(item,galleries)||galleries.items[0]||null;

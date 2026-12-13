@@ -3,7 +3,7 @@
  const base=()=>document.getElementById('contentFrame');
  const entries=new Map();
  let active=null,revision='',queue=[],running=0;
- const eligible=item=>['app','document','image','url'].includes(item.type);
+ const eligible=item=>['app','document','image','url','page'].includes(item.type);
  const key=item=>item.id||[item.type,item.target,item.appUrl].join(':');
  function report(entry,status,message=''){
   entry.status=status;

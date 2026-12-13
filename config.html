@@ -113,8 +113,8 @@ async function resolvedPreviewSnapshot(snapshot){
  for(const page of snapshot.pages||[])for(const button of page.buttons||[]){
   if(button.type!=='app'||button.target==='documents'||button.target==='gallery'&&!['album','website'].includes(button.gallerySourceType)||window.EduvizeKioskApps.canonicalOutput(button.appUrl))continue;
   const key=JSON.stringify([profile,button.target,button.schoolView||'',button.appUrl]);
-  if(!previewOutputCache.has(key))previewOutputCache.set(key,window.EduvizeKioskApps.resolveOutput(button).then(row=>row.url).catch(()=>null));
-  tasks.push(previewOutputCache.get(key).then(url=>{if(url)button.appUrl=url;}));
+  if(!previewOutputCache.has(key))previewOutputCache.set(key,window.EduvizeKioskApps.resolveOutput(button,{prepare:false}).then(row=>({url:row.url})).catch(error=>({error:error.message})));
+  tasks.push(previewOutputCache.get(key).then(result=>{if(result.url)button.appUrl=result.url;else button.previewError=result.error||'Publikovaný výstup není dostupný.';}));
  }
  await Promise.all(tasks);return snapshot;
 }

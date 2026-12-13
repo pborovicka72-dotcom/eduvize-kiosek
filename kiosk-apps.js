@@ -185,11 +185,9 @@
     return url&&root.EduvizeOutputModes&&(item.type==='document'||identify(url.href)||isImageViewer(url.href))?root.EduvizeOutputModes.url(url,root.EduvizeOutputModes.mode()==='web'?'web':'kiosk'):url;
   }
   async function resolvePreviewUrl(item,base){
-    if(item.type!=='app'||item.target==='documents')return resolveForOutput(item,base);
-    // Both the prepared frame and a click must select the same published
-    // application output. Legacy app URLs cannot be opened in preview mode.
-    const selected=await resolveOutput(item,{prepare:false});
-    return canonicalOutput(selected.url);
+    // The parent editor is authenticated and supplies the selected published
+    // output. The preview iframe must consume it without administrator APIs.
+    return resolveForOutput(item,base);
   }
   async function resolveForOpen(item,base){
     let url=new URLSearchParams(root.location.search).get('preview')==='1'?await resolvePreviewUrl(item,base):resolveForOutput(item,base);

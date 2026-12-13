@@ -184,14 +184,15 @@
     if(url&&canonicalOutput(url.href))return url;
     return url&&root.EduvizeOutputModes&&(item.type==='document'||identify(url.href)||isImageViewer(url.href))?root.EduvizeOutputModes.url(url,root.EduvizeOutputModes.mode()==='web'?'web':'kiosk'):url;
   }
+  async function resolvePreviewUrl(item,base){
+    if(item.type!=='app'||item.target==='documents')return resolveForOutput(item,base);
+    // Both the prepared frame and a click must select the same published
+    // application output. Legacy app URLs cannot be opened in preview mode.
+    const selected=await resolveOutput(item);
+    return canonicalOutput(selected.url);
+  }
   async function resolveForOpen(item,base){
-    let url=resolveForOutput(item,base);
-    if(item.type==='app'&&item.target==='day-progress'&&new URLSearchParams(root.location.search).get('preview')==='1'){
-      // The saved Day settings may have a newer publication than a button's
-      // former URL. Resolve within the selected school profile before opening.
-      const current=await resolveOutput(item);
-      url=canonicalOutput(current.url);
-    }
+    let url=new URLSearchParams(root.location.search).get('preview')==='1'?await resolvePreviewUrl(item,base):resolveForOutput(item,base);
     if(!url)return null;if(canonicalOutput(url.href))return await root.EduvizeKioskCanonicalRuntime?.preparePreview?.(url)||url;
     if(item.type!=='url'||identify(item.target)||isImageViewer(url.href))return url;
     const result=await probeImage(url.href)?imageViewer(url.href,base):url;return isImageViewer(result.href)&&root.EduvizeOutputModes?.mode()==='web'?root.EduvizeOutputModes.url(result,'web'):result;
@@ -425,7 +426,7 @@
     select.onchange=()=>{const row=availableRows.find(entry=>entry.url===select.value);if(!row)return;item.appUrl=row.url;onChange();};
    }).catch(error=>{if(note.isConnected)note.textContent='Zdroje se nepodařilo načíst: '+error.message;});
   }
-  root.EduvizeKioskApps = Object.freeze({urls, names, schoolViews, schoolProviders, schoolSettings, setSchoolSetting, schoolEditor, outputEditor, outputChoices, galleryOutputs, resolveOutput, canonicalOutput, selectApp, buttonKey, draftPlaceholder, weatherText, setWeatherText, identify, normalize, weatherStyle, setWeatherStyle, resolve:resolveForOutput, resolveForOpen, isImageViewer, imageSource, refreshUrl, version});
+  root.EduvizeKioskApps = Object.freeze({urls, names, schoolViews, schoolProviders, schoolSettings, setSchoolSetting, schoolEditor, outputEditor, outputChoices, galleryOutputs, resolveOutput, resolvePreviewUrl, canonicalOutput, selectApp, buttonKey, draftPlaceholder, weatherText, setWeatherText, identify, normalize, weatherStyle, setWeatherStyle, resolve:resolveForOutput, resolveForOpen, isImageViewer, imageSource, refreshUrl, version});
 })(window);
 
 

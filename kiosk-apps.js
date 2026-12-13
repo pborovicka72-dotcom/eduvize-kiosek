@@ -188,7 +188,7 @@
     if(item.type!=='app'||item.target==='documents')return resolveForOutput(item,base);
     // Both the prepared frame and a click must select the same published
     // application output. Legacy app URLs cannot be opened in preview mode.
-    const selected=await resolveOutput(item);
+    const selected=await resolveOutput(item,{prepare:false});
     return canonicalOutput(selected.url);
   }
   async function resolveForOpen(item,base){
@@ -340,15 +340,15 @@
    }
    return pickOutput(item,result.items,schoolSystem);
   }
-  async function resolveOutput(item){
+  async function resolveOutput(item,{prepare=true}={}){
    if(item.type!=='app'||!Object.hasOwn(names,item.target))throw Error('Vyberte aplikaci Eduvize.');
    let result=await outputChoices(item.target);result.check();
    let selected=pickPublished(item,result,item.target==='school-systems'?await currentSchoolSystem():null);
    if(!selected&&item.target==='gallery'){
-    const galleries=await galleryOutputs(item.gallerySourceType==='website'?'website':'album',true);galleries.check();
+    const galleries=await galleryOutputs(item.gallerySourceType==='website'?'website':'album',prepare);galleries.check();
     selected=pickPublished(item,galleries)||galleries.items[0]||null;
    }
-   if(!selected&&!result.items.length&&root.EduvizeKioskAutoOutputs.savedApps.includes(item.target)){
+   if(prepare&&!selected&&!result.items.length&&root.EduvizeKioskAutoOutputs.savedApps.includes(item.target)){
     const prepared=await root.EduvizeKioskAutoOutputs.ensure(item.target);
     result=await outputChoices(item.target);result.check();
     selected=result.allItems.find(row=>row.id===prepared.id)||null;
@@ -357,7 +357,7 @@
    // The saved Day clock binds its publication to the saved presentation.
    // A second Kiosk publication cannot be derived from an NSP/Web setting;
    // the parent Kiosk runtime supports those published child modes directly.
-   if(selected&&selected.mode!=='kiosk'&&item.target!=='day-progress')selected={...selected,...await root.EduvizeKioskAutoOutputs.ensure(item.target,selected)};
+   if(prepare&&selected&&selected.mode!=='kiosk'&&item.target!=='day-progress')selected={...selected,...await root.EduvizeKioskAutoOutputs.ensure(item.target,selected)};
    if(!selected)throw Error(result.items.length?'Vyberte zdroj aplikace pro tlačítko '+(item.label||names[item.target])+'.':'Aplikace '+names[item.target]+' zatím nemá publikovaný výstup. Zveřejněte alespoň jeden odkaz v její administraci.');
    return selected;
   }

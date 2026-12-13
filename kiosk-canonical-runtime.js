@@ -187,7 +187,7 @@ async function wrap(id){
  const started=performance.now();const reveal=()=>{
   if(stopped||!frame.isConnected){loading.remove();return;}
   try{const inner=frame.contentDocument,publicationState=inner?.documentElement?.dataset.kioskPublicationState;
-   const content=inner?.getElementById('contentFrame');
+   const content=inner?.defaultView?.EduvizeKioskFramePool?.active()||inner?.getElementById('contentFrame');
    const initialContentReady=!waitForInitialContent||inner?.body?.classList.contains('frame-open')&&!inner.body.classList.contains('frame-loading')&&content&&!content.classList.contains('hidden')&&content.style.opacity==='1';
    if(['error','unavailable'].includes(publicationState)||publicationState==='ready'&&initialContentReady){
    root.requestAnimationFrame(()=>{if(stopped||!frame.isConnected)return;frame.style.visibility='visible';loading.remove();});return;

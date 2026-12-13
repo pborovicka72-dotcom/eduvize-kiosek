@@ -10,7 +10,7 @@
   const light=skin==='light';
   const css=`${selector}{background:${light?'var(--ev-bg,#fff)':'var(--ev-primary,#633)'}!important;color:${light?'var(--ev-text,#322)':'var(--ev-primary-text,#fff)'}!important;border:0!important;border-bottom:${light?'3px solid var(--ev-secondary,#dca)':'0'}!important;border-radius:${light?'0':'var(--ev-card-radius,12px)'}!important;box-shadow:none!important}
 ${selector} :is(.edu-header-title,.edu-header-meta,.edu-navigation-heading,.hero-details,.condition-label,h1,p,.header-clock){color:inherit!important}
-${light?'.edu-output-header .edu-app-icon{display:none!important}':''}`;
+${light?`${selector} :is(.edu-app-icon,[data-edu-app-icon]){display:none!important}`:''}`;
   let style=doc.getElementById(styleId);
   if(!style){style=doc.createElement('style');style.id=styleId;(doc.head||doc.documentElement).append(style);}
   if(style.textContent!==css)style.textContent=css;

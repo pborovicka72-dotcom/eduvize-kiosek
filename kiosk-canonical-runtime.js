@@ -2,7 +2,9 @@
 (function(root){'use strict';
 const policies={'menu':'/jidelnicek/published.html','weather':'/pocasi/published','transport':'/eduvize-jizdni-rady/published.html','holidays':'/eduvize-svatky/published.html','wisdom':'/eduvize-moudrost-dne/published.html','documents':'/eduvize-dokumenty/published.html','news':'/aktuality/published','school-systems':'/skolni-systemy/published.html','day-progress':'/prubeh-dne/','school-calendar':'/eduvize-skolni-kalendar/published.html','gallery':'/eduvize-styly/fotogalerie/published.html'};
 let current=null,client=null,host=null,runtime=null,stopped=false,epoch=0,activeChild=null,previewChild=null;
+const preparedActions=new Map();
 const previewSnapshots=new Map();
+const preparedPreviewSnapshots=new Map();
 function previewSnapshot(id){
  const cached=previewSnapshots.get(id);
  if(cached&&Date.now()-cached.at<60000)return cached.promise;
@@ -117,7 +119,7 @@ async function preparePreview(url,passive=false){
  if(snapshot.presentation.mode==='kiosk'&&(snapshot.presentation.geometry?.registryId!=='kiosk-viewport'||snapshot.presentation.geometry.registryVersion!==1||!(snapshot.presentation.geometry.width>=240)||!(snapshot.presentation.geometry.height>=240)))throw Error('Neplatný formát náhledu aplikace.');
  const renderer=new URL(policy(snapshot.appId).path,location.origin);renderer.searchParams.set('edu-output',id);
  if(!match&&target.href!==renderer.href)throw Error('Neplatný odkaz náhledu aplikace.');
- if(passive)return renderer;
+ if(passive){preparedPreviewSnapshots.set(id,{appId:snapshot.appId,presentation:snapshot.presentation});return renderer;}
  previewChild={id,appId:snapshot.appId,presentation:snapshot.presentation};
  scheduleChildFit();
  const frame=activeFrame();
@@ -237,6 +239,12 @@ function embeddedPresentationFor(child){
  const orientation=width<height?'portrait':'landscape';
  return {mode:'kiosk',interaction:'interactive',kioskLayout:document.body.classList.contains('menu-layout')?'menu':'tiles',geometry:{registryId:'kiosk-viewport',registryVersion:1,orientation,width,height}};
 }
+function activateDetails(button,details){
+ const {url,sandbox,allow,childPresentation}=details;
+ activeChild=['child-output','documents-library'].includes(button.type)?{button,url:url.href,presentation:childPresentation||{mode:'kiosk',interaction:'interactive'}}:null;
+ for(const frame of new Set([document.getElementById('contentFrame'),activeFrame()])){frame.setAttribute('sandbox',sandbox);frame.setAttribute('allow',allow);}
+ scheduleChildFit();
+}
 async function resolveDetails(item,activate){
  if(stopped||!current)throw Error('Výstup není dostupný.');const ticket=epoch,s=current.snapshot;
  const button=s.payload.pages.flatMap(p=>p.buttons).find(b=>b.id===item.id);
@@ -258,14 +266,37 @@ async function resolveDetails(item,activate){
  else if(button.type==='media'){const m=s.media.find(m=>m.id===button.mediaId);if(!m||m.url!=='/api/public/v1/outputs/'+s.id+'/media/'+m.id)throw Error('Médium není součástí výstupu.');url=new URL(m.url,location.origin);sandbox='';allow='';}
  else throw Error('Neplatná cílová akce.');
  if(ticket!==epoch||stopped)throw Error('Publikace se změnila.');
- if(activate){
-  activeChild=['child-output','documents-library'].includes(button.type)?{button,url:url.href,presentation:childPresentation||{mode:'kiosk',interaction:'interactive'}}:null;
-  for(const frame of new Set([document.getElementById('contentFrame'),activeFrame()])){frame.setAttribute('sandbox',sandbox);frame.setAttribute('allow',allow);}scheduleChildFit();
- }
- return {url,sandbox,allow};
+ const details={url,sandbox,allow,childPresentation};
+ if(activate)activateDetails(button,details);
+ return details;
 }
 function resolve(item){return resolveDetails(item,true).then(result=>result.url);}
-function prepare(item){return resolveDetails(item,false);}
+async function prepare(item){
+ const details=await resolveDetails(item,false);
+ preparedActions.set(item.id,{outputId:current.snapshot.id,revision:current.snapshot.publishedRevision,details});
+ return details;
+}
+function activatePrepared(item,url){
+ const prepared=preparedActions.get(item.id),s=current?.snapshot;
+ const actual=new URL(url,location.href),canonical=new URL(actual);
+ canonical.searchParams.delete('kiosk_header');
+ const original=prepared?.details.url;
+ const localProxy=original?.protocol==='https:'&&original.hostname==='www.zskomtu.cz'&&!original.port&&!original.username&&!original.password?new URL('/kiosk-web/zskomtu'+original.pathname+original.search+original.hash,location.origin):null;
+ if(stopped||!prepared||!s||prepared.outputId!==s.id||prepared.revision!==s.publishedRevision||canonical.href!==original.href&&canonical.href!==localProxy?.href)throw Error('Připravený obsah se změnil.');
+ const button=s.payload.pages.flatMap(p=>p.buttons).find(b=>b.id===item.id);
+ if(!button)throw Error('Akce není součástí publikovaného kiosku.');
+ activateDetails(button,{...prepared.details,url:actual});
+ return actual;
+}
+function activatePreparedPreview(url){
+ const target=new URL(url,location.href),id=target.searchParams.get('edu-output');
+ const cached=preparedPreviewSnapshots.get(id);
+ if(!cached||target.origin!==location.origin||target.pathname!==policy(cached.appId).path)throw Error('Připravený náhled se změnil.');
+ previewChild={id,appId:cached.appId,presentation:cached.presentation};
+ for(const frame of new Set([document.getElementById('contentFrame'),activeFrame()])){frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms');frame.setAttribute('allow','autoplay; fullscreen');}
+ scheduleChildFit();
+ return target;
+}
 async function verifyActiveChild(){
  const active=activeChild,ticket=epoch;if(stopped||!active||activeFrame().src!==active.url)return;
  try{
@@ -345,8 +376,8 @@ function remoteSnapshot(){
 function activate(id){if(stopped)return;if(id==='home'){host.activity();document.getElementById('home').click();return;}if(id==='back'){host.activity();document.getElementById('back').click();return;}const match=/^control:(\d{1,2})$/.exec(id);if(match){const snapshot=remoteSnapshot(),entry=remoteControls[Number(match[1])];if(snapshot.activeRefId&&entry&&snapshot.items.some(item=>item.id===id&&item.label===entry.label)){host.activity();entry.element.click();}return;}const b=[...document.querySelectorAll('#tiles button.tile')].find(b=>!b.disabled&&b.dataset.publicationButtonId===id);if(b){host.activity();b.click();}}
 function attach(native){
  if(host||!current)throw Error('Neplatná inicializace přehrávače.');host=native;
- runtime=root.EduvizeOutputRuntime.start({appId:'kiosk',outputId:current.snapshot.id,render(snapshot){if(stopped)return;if(snapshot.publishedRevision!==current.snapshot.publishedRevision){activeChild=null;epoch++;root.dispatchEvent(new Event('eduvize-kiosk-remote-stop'));}if(snapshot.publishedRevision!==current.snapshot.publishedRevision){warmChildren.clear();warmValues.clear();}current={snapshot,projection:project(snapshot)};native.apply(structuredClone(current.projection.config));root.setTimeout(warmAll,0);},clear,onReady(){if(stopped)return;paint('ready');void verifyActiveChild();},onError:pendingError});
+ runtime=root.EduvizeOutputRuntime.start({appId:'kiosk',outputId:current.snapshot.id,render(snapshot){if(stopped)return;if(snapshot.publishedRevision!==current.snapshot.publishedRevision){activeChild=null;epoch++;root.dispatchEvent(new Event('eduvize-kiosk-remote-stop'));}if(snapshot.publishedRevision!==current.snapshot.publishedRevision){warmChildren.clear();warmValues.clear();preparedActions.clear();}current={snapshot,projection:project(snapshot)};native.apply(structuredClone(current.projection.config));root.setTimeout(warmAll,0);},clear,onReady(){if(stopped)return;paint('ready');void verifyActiveChild();},onError:pendingError});
  root.addEventListener('pagehide',()=>{runtime.stop();clear();},{once:true});
 }
-root.EduvizeKioskCanonicalRuntime=Object.freeze({load,wrap,resolve,prepare,resolveLink,attach,activate,remoteSnapshot,previewRemoteSnapshot,activatePreviewControl,unavailable:childUnavailable,childOwnsFormat,embeddedPresentationFor,preparePreview,primePreview,warmValue:readWarm,warmData:warmDataForPath,identity:()=>!stopped&&current?.projection.identity});
+root.EduvizeKioskCanonicalRuntime=Object.freeze({load,wrap,resolve,prepare,activatePrepared,activatePreparedPreview,resolveLink,attach,activate,remoteSnapshot,previewRemoteSnapshot,activatePreviewControl,unavailable:childUnavailable,childOwnsFormat,embeddedPresentationFor,preparePreview,primePreview,warmValue:readWarm,warmData:warmDataForPath,identity:()=>!stopped&&current?.projection.identity});
 })(window);

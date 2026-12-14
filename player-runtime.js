@@ -11,6 +11,18 @@
   let revision = 0, players = [], currentConfig = null, stopped = false;
   function report(message) { status.textContent = message; status.hidden = !message; }
   function discard(frame) { frame?._surfaceObserver?.disconnect(); frame?.remove(); }
+  function visibleSurface(frame) {
+    try {
+      const doc = frame.contentDocument;
+      let node = doc?.elementFromPoint(2, 2) || doc?.body;
+      while (node) {
+        const color = doc.defaultView.getComputedStyle(node).backgroundColor;
+        if (color && color !== 'transparent' && !/^rgba\([^)]*,\s*0(?:\.0+)?\)$/.test(color)) return color;
+        node = node.parentElement;
+      }
+    } catch (_) { /* Keep the neutral surface until the child is available. */ }
+    return '#edf2f9';
+  }
   function fitSegment(box, scale) {
     const width = Number(box.dataset.width), height = Number(box.dataset.height);
     const bleed = Math.ceil(2 / scale);
@@ -83,19 +95,19 @@
           // The iframe's antialiased edge must blend into the same surface as
           // its application, including when the active profile changes color.
           const syncSurface = () => {
-            try {
-              const doc = frame.contentDocument;
-              const color = getComputedStyle(doc.documentElement).backgroundColor;
-              if (color && color !== 'rgba(0, 0, 0, 0)' && color !== 'transparent')
-                box.style.setProperty('--player-surface', color);
-            } catch (_) { /* Keep the neutral fallback until the child is available. */ }
+            if (frame.isConnected) box.style.setProperty('--player-surface', visibleSurface(frame));
           };
           syncSurface();
           try {
             const childRoot = frame.contentDocument?.documentElement;
             if (childRoot) {
-              const observer = new MutationObserver(syncSurface);
-              observer.observe(childRoot, { attributes: true, attributeFilter: ['style', 'class'] });
+              let scheduled = false;
+              const observer = new MutationObserver(() => {
+                if (scheduled) return;
+                scheduled = true;
+                root.requestAnimationFrame(() => { scheduled = false; syncSurface(); });
+              });
+              observer.observe(childRoot, { attributes: true, subtree: true, attributeFilter: ['style', 'class', 'hidden', 'data-output-mode'] });
               frame._surfaceObserver = observer;
             }
           } catch (_) { /* The output remains visible without theme observation. */ }

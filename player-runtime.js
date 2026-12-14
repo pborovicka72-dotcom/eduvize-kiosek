@@ -10,20 +10,27 @@
   const client = root.EduvizeOutputClient.create({ origin: location.origin });
   let revision = 0, players = [], currentConfig = null, stopped = false;
   function report(message) { status.textContent = message; status.hidden = !message; }
-  function scaleFrame(frame) {
-    const box = frame.parentElement, width = Number(frame.dataset.width), height = Number(frame.dataset.height);
-    if (!box || !width || !height) return;
-    frame.style.width = width + 'px'; frame.style.height = height + 'px';
-    frame.style.transform = 'scale(' + Math.min(box.clientWidth / width, box.clientHeight / height) + ')';
+  function discard(frame) { frame?._surfaceObserver?.disconnect(); frame?.remove(); }
+  function fitSegment(box, scale) {
+    const width = Number(box.dataset.width), height = Number(box.dataset.height);
+    const bleed = Math.ceil(2 / scale);
+    box.style.width = width + bleed + 'px';
+    box.style.height = height + bleed + 'px';
+    const frame = box.querySelector('iframe.player-frame');
+    if (frame) frame.style.transform = 'scale(' + (width + bleed) / width + ',' + (height + bleed) / height + ')';
   }
   function size() {
     if (!currentConfig) return;
     const portrait = currentConfig.orientation === 'portrait';
     const [w, h] = portrait ? [2160, 3840] : [3840, 2160];
     const scale = Math.min(innerWidth / w, innerHeight / h);
-    stage.style.width = Math.floor(w * scale) + 'px';
-    stage.style.height = Math.floor(h * scale) + 'px';
-    stage.querySelectorAll('iframe.player-frame').forEach(scaleFrame);
+    // Keep every segment and iframe at its exact physical size. Scaling the
+    // complete canvas once prevents fractional seams between adjacent frames.
+    stage.style.width = w + 'px';
+    stage.style.height = h + 'px';
+    stage.style.transform = 'translate(' + (innerWidth - w * scale) / 2 + 'px,' +
+      (innerHeight - h * scale) / 2 + 'px) scale(' + scale + ')';
+    stage.querySelectorAll('.player-segment').forEach(box => fitSegment(box, scale));
   }
   function stop() {
     for (const player of players) player.stop();
@@ -33,13 +40,14 @@
     const box = document.createElement('section');
     box.className = 'player-segment';
     box.setAttribute('aria-label', 'Segment ' + segment.id);
+    box.dataset.width = String(geometry.width);
+    box.dataset.height = String(geometry.height);
     Object.assign(box.style, {
-      left: geometry.x / geometry.canvasWidth * 100 + '%',
-      top: geometry.y / geometry.canvasHeight * 100 + '%',
-      width: geometry.width / geometry.canvasWidth * 100 + '%',
-      height: geometry.height / geometry.canvasHeight * 100 + '%'
+      left: geometry.x + 'px',
+      top: geometry.y + 'px'
     });
     stage.append(box);
+    fitSegment(box, Math.min(innerWidth / geometry.canvasWidth, innerHeight / geometry.canvasHeight));
     if (!segment.entries.length) { box.textContent = 'Segment ' + segment.id + ' · Přidejte výstup'; box.classList.add('player-segment--empty'); return { stop() { box.replaceChildren(); } }; }
     let index = -1, timer = 0, active = null, cancelled = false, epoch = 0, firstPage = true;
     const schedule = (fn, ms) => { clearTimeout(timer); timer = setTimeout(fn, ms); };
@@ -59,21 +67,40 @@
         const frame = document.createElement('iframe');
         frame.className = 'player-frame player-frame--loading';
         frame.dataset.outputId = entry.outputId;
-        frame.dataset.width = String(geometry.width);
-        frame.dataset.height = String(geometry.height);
+        frame.style.width = geometry.width + 'px';
+        frame.style.height = geometry.height + 'px';
         frame.title = model.APPS[entry.appId];
         frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
         frame.setAttribute('allow', 'autoplay');
         frame.setAttribute('referrerpolicy', 'no-referrer');
         let settled = false;
-        const fail = () => { if (settled || cancelled || ticket !== epoch) return; settled = true; frame.remove(); schedule(() => show(segment.entries.length > 1 ? (nextIndex + 1) % segment.entries.length : nextIndex), 10000); };
+        const fail = () => { if (settled || cancelled || ticket !== epoch) return; settled = true; discard(frame); schedule(() => show(segment.entries.length > 1 ? (nextIndex + 1) % segment.entries.length : nextIndex), 10000); };
         const watchdog = setTimeout(fail, 20000);
         frame.onload = () => {
-          if (settled || cancelled || ticket !== epoch) { frame.remove(); return; }
+          if (settled || cancelled || ticket !== epoch) { discard(frame); return; }
           try { if (frame.contentWindow.location.href === 'about:blank') return; } catch (_) { /* The renderer can still load without DOM access. */ }
           settled = true; clearTimeout(watchdog);
+          // The iframe's antialiased edge must blend into the same surface as
+          // its application, including when the active profile changes color.
+          const syncSurface = () => {
+            try {
+              const doc = frame.contentDocument;
+              const color = getComputedStyle(doc.documentElement).backgroundColor;
+              if (color && color !== 'rgba(0, 0, 0, 0)' && color !== 'transparent')
+                box.style.setProperty('--player-surface', color);
+            } catch (_) { /* Keep the neutral fallback until the child is available. */ }
+          };
+          syncSurface();
+          try {
+            const childRoot = frame.contentDocument?.documentElement;
+            if (childRoot) {
+              const observer = new MutationObserver(syncSurface);
+              observer.observe(childRoot, { attributes: true, attributeFilter: ['style', 'class'] });
+              frame._surfaceObserver = observer;
+            }
+          } catch (_) { /* The output remains visible without theme observation. */ }
           frame.classList.remove('player-frame--loading');
-          if (active && active !== frame) active.remove();
+          if (active && active !== frame) discard(active);
           active = frame; index = nextIndex;
           schedule(() => show((index + 1) % segment.entries.length),
             (Math.max(entry.seconds, segment.entries.length === 1 ? 60 : 5) + (firstPage ? root.EduvizePageTiming.extra() : 0)) * 1000);
@@ -82,18 +109,18 @@
         frame.onerror = () => { clearTimeout(watchdog); fail(); };
         frame.src = model.renderer(entry.appId, entry.outputId);
         box.append(frame);
-        scaleFrame(frame);
+        fitSegment(box, Math.min(innerWidth / geometry.canvasWidth, innerHeight / geometry.canvasHeight));
       } catch (error) {
         if (!cancelled && ticket === epoch) {
           if ([401, 403, 404, 410].includes(error?.status) && active?.dataset.outputId === entry.outputId) {
-            active.remove(); active = null;
+            discard(active); active = null;
           }
           schedule(() => show(segment.entries.length > 1 ? (nextIndex + 1) % segment.entries.length : nextIndex), 10000);
         }
       }
     }
     show(0);
-    return { stop() { cancelled = true; ++epoch; clearTimeout(timer); box.replaceChildren(); } };
+    return { stop() { cancelled = true; ++epoch; clearTimeout(timer); box.querySelectorAll('iframe').forEach(discard); box.replaceChildren(); } };
   }
   function renderConfig(raw, nextRevision) {
     const config = model.validate(raw, { allowEmpty: preview });

@@ -223,10 +223,20 @@ function childOwnsFormat(url){
  return !!frame&&(frame.dataset.currentUrl||frame.src)===url&&previewChild?.id===previewOutputId(frame);
 }
 function embeddedPresentationFor(child){
- const frame=activeFrame();
- if(stopped||!frame||frame.contentWindow!==child)return null;
+ const frame=[activeFrame(),...document.querySelectorAll('iframe.kiosk-cached-frame')].find(value=>value?.contentWindow===child);
+ if(stopped||!frame)return null;
+ const preparedFrame=frame.classList.contains('kiosk-cached-frame')&&!frame.classList.contains('is-active');
  let published;
  if(nestedKioskPage(frame,child))published=current?.snapshot.presentation;
+ else if(preparedFrame){
+  const url=frame.dataset.currentUrl||frame.src;
+  const canonical=new URL(url,location.href);canonical.searchParams.delete('kiosk_header');
+  const prepared=[...preparedActions.values()].find(value=>value.outputId===current?.snapshot.id&&value.revision===current.snapshot.publishedRevision&&value.details.url.href===canonical.href);
+  const preview=preparedPreviewSnapshots.get(canonical.searchParams.get('edu-output'));
+  const previewValid=new URLSearchParams(location.search).get('preview')==='1'&&preview&&canonical.origin===location.origin&&canonical.pathname===policy(preview.appId).path&&canonical.searchParams.size===1;
+  if(child.location.href!==url||!prepared&&!previewValid)return null;
+  published=prepared?.details.childPresentation||preview?.presentation;
+ }
  else if(activeChild){if((frame.dataset.currentUrl||frame.src)!==activeChild.url)return null;published=activeChild.presentation;}
  else {
   // Administrator preview uses a verified /o/{id} redirect in this same frame.

@@ -88,7 +88,7 @@ let frameNavigation=0,frameReadyTimer=0;
 function embeddedDocumentLoading(doc,depth=0){
  if(!doc||doc.URL==='about:blank'||doc.readyState==='loading')return true;
  const html=doc.documentElement,body=doc.body;
- if(html?.dataset.kioskPublicationState==='pending'||html?.dataset.kioskEmbeddedPending==='1'||html?.hasAttribute('data-edu-output-loading')||html?.hasAttribute('data-gallery-pending')||html?.hasAttribute('data-gallery-preview-pending')||html?.hasAttribute('data-sis-output-pending')||html?.hasAttribute('data-news-pending')||html?.dataset.transportReady==='false'||body?.classList.contains('gallery-public-pending'))return true;
+ if(html?.dataset.kioskPublicationState==='pending'||html?.dataset.kioskPublicationState==='error'||html?.dataset.kioskEmbeddedPending==='1'||html?.hasAttribute('data-edu-output-loading')||html?.hasAttribute('data-gallery-pending')||html?.hasAttribute('data-gallery-error')||html?.hasAttribute('data-gallery-preview-pending')||html?.hasAttribute('data-sis-output-pending')||html?.hasAttribute('data-news-pending')||html?.dataset.transportReady==='false'||body?.classList.contains('gallery-public-pending')||!!doc.querySelector('[data-edu-output-state="error"]:not([hidden])'))return true;
  const selectors='#menu-public-status,#news-loading,#gallery-public-loading,#gallery-initial-status,#publication-status,#documentLoading,#loading,#message,.sis-load-state,[role="status"],.edu-output-loading';
  for(const status of doc.querySelectorAll(selectors)){
   if(status.hidden||!status.getClientRects().length)continue;

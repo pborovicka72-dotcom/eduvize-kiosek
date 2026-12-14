@@ -19,4 +19,15 @@ for(const outerMode of ['kiosk','nsp']){
  assert.equal(messages[0].menuLayout,true);
  assert.equal(context.window.EduvizeOutputModes.mode(),outerMode,'The outer output mode must stay unchanged.');
 }
+{
+ const messages=[],skins=[];
+ const frame={src:'https://test.skola.eduvize.cz/o/child',classList:{contains:()=>false},contentWindow:{postMessage:m=>messages.push(m)}};
+ const context={embeddedPage:'gallery-p0-b2',document:{body:{classList:{contains:()=>false}}},$:id=>id==='tiles'?{}:frame,
+  activeFrame:()=>frame,kioskHeaderStyle:()=> 'light',window:{EduvizeKioskCanonicalRuntime:{childOwnsFormat:()=>true},EduvizeKioskEmbeddedHeader:{apply:(f,s)=>skins.push(s)}}};
+ vm.runInNewContext(html.slice(start,end),context);
+ context.syncEmbeddedHeader();
+ assert.deepEqual(skins,['light']);
+ assert.equal(messages[0].menuLayout,true,'An album page opened from the menu must preserve the menu header skin.');
+ assert.equal(messages[0].headerHeight,undefined,'The child keeps its verified geometry.');
+}
 console.log('Embedded kiosk appearance is independent of outer NSP preview geometry.');

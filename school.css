@@ -2,12 +2,6 @@
 
 /* Keep the content area steady while an embedded page changes. */
 #contentFrame{background:var(--ev-bg);transition:opacity .16s ease}
-body.frame-open.frame-loading .wrap::after{content:'Načítám obsah…';display:grid;place-items:center;z-index:2;pointer-events:none;background:var(--ev-bg);color:var(--ev-muted);font-size:clamp(16px,2vw,32px)}
-body.menu-layout.frame-open.frame-loading .wrap::after{grid-column:2;grid-row:2}
-body.menu-layout.menu-right.frame-open.frame-loading .wrap::after{grid-column:1}
-body.menu-layout:is(.menu-top,.menu-bottom).frame-open.frame-loading .wrap::after{grid-column:1/-1;grid-row:2}
-body:not(.menu-layout).frame-open.frame-loading .wrap::after{position:absolute;inset:0}
-
 
 /* School information is one responsive composition; its text uses the shared fit calculation. */
 html[data-kiosk-app="kiosk"]:not(.web-output) #schoolContent .school-sheet{min-height:0;height:100%}

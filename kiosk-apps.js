@@ -17,7 +17,7 @@
   });
   const names=Object.freeze({gallery:'Fotogalerie','school-calendar':'Školní kalendář','day-progress':'Průběh dne',menu:'Jídelníček','school-systems':'Školní informační systémy',weather:'Počasí',holidays:'Svátky a jmeniny',transport:'Jízdní řády',wisdom:'Moudrost dne',documents:'Dokumenty školy',news:'Aktuality školy'});
   function draftPlaceholder(item){return ['app','document','image','url'].includes(item?.type)&&String(item.label||'').trim()==='Nové tlačítko'&&['','https://'].includes(String(item.target||'').trim());}
-  function selectApp(item,app){if(!urls[app])return;item.type='app';item.target=app;item.label=names[app];delete item.appUrl;delete item.schoolView;if(app==='gallery')item.gallerySourceType='album';else delete item.gallerySourceType;}
+  function selectApp(item,app){if(!urls[app])return;item.type='app';item.target=app;item.label=names[app];delete item.appUrl;delete item.schoolView;delete item.gallerySourceType;}
 
   const schoolViews=Object.freeze({overview:'Školní přehled',teacher_overview:'Přehled učitelů',timetable:'Rozvrhy tříd · aktuální',permanent:'Rozvrhy tříd · stálé',teacher_timetable:'Rozvrhy učitelů · aktuální',teacher_permanent:'Rozvrhy učitelů · stálé',changes:'Suplování',staffchanges:'Náhrady učitelů',guards:'Změny dozorů',events:'Události',notices:'Oznámení',substitution_overview:'Přehled suplování'});
   const schoolProviders=Object.freeze({bakalari:'Bakaláři',edupage:'EduPage',edookit:'Edookit',skolaonline:'Škola OnLine'});
@@ -184,14 +184,13 @@
     if(url&&canonicalOutput(url.href))return url;
     return url&&root.EduvizeOutputModes&&(item.type==='document'||identify(url.href)||isImageViewer(url.href))?root.EduvizeOutputModes.url(url,root.EduvizeOutputModes.mode()==='web'?'web':'kiosk'):url;
   }
+  async function resolvePreviewUrl(item,base){
+    // The parent editor is authenticated and supplies the selected published
+    // output. The preview iframe must consume it without administrator APIs.
+    return resolveForOutput(item,base);
+  }
   async function resolveForOpen(item,base){
-    let url=resolveForOutput(item,base);
-    if(item.type==='app'&&item.target==='day-progress'&&new URLSearchParams(root.location.search).get('preview')==='1'){
-      // The saved Day settings may have a newer publication than a button's
-      // former URL. Resolve within the selected school profile before opening.
-      const current=await resolveOutput(item);
-      url=canonicalOutput(current.url);
-    }
+    let url=new URLSearchParams(root.location.search).get('preview')==='1'?await resolvePreviewUrl(item,base):resolveForOutput(item,base);
     if(!url)return null;if(canonicalOutput(url.href))return await root.EduvizeKioskCanonicalRuntime?.preparePreview?.(url)||url;
     if(item.type!=='url'||identify(item.target)||isImageViewer(url.href))return url;
     const result=await probeImage(url.href)?imageViewer(url.href,base):url;return isImageViewer(result.href)&&root.EduvizeOutputModes?.mode()==='web'?root.EduvizeOutputModes.url(result,'web'):result;
@@ -235,7 +234,7 @@
    const rank={kiosk:3,web:2,nsp:1};
    return (rank[a.mode]||0)-(rank[b.mode]||0)||a.publishedAt.localeCompare(b.publishedAt)||a.id.localeCompare(b.id);
   }
-  async function outputChoices(appId){
+  async function outputChoicesUncached(appId){
    if(!Object.hasOwn(names,appId))throw Error('Neznámá aplikace.');
    const auth=root.EduvizeAdminAuth;await auth?.ready;const state=auth?.status();
    const token=auth?.getToken('configurations');
@@ -246,12 +245,18 @@
    for(let page=0;;page++){
     if(page>=100)throw Error('Seznam výstupů je příliš dlouhý.');check();const data=await client.listOutputs({appId:appId==='documents'?'all':appId,profileId:state.profileId,after,limit:100});check();
     if(!data||!Array.isArray(data.items)||data.items.length>100||!(data.nextCursor===null||/^[a-f0-9]{32}$/.test(data.nextCursor||'')))throw Error('Neplatná stránka výstupů.');
-    for(const row of data.items){
+    const snapshots=Array(data.items.length);
+    for(let start=0;start<data.items.length;start+=8){
+     await Promise.all(data.items.slice(start,start+8).map(async(row,index)=>{
+      if(row?.schemaVersion===1&&row.profileId===state.profileId&&/^[a-f0-9]{32}$/.test(row.id||'')&&row.state==='published'&&row.archived!==true)snapshots[start+index]=await client.getPublicOutput(row.id);
+     }));check();
+    }
+    for(const [index,row] of data.items.entries()){
      if(row?.schemaVersion!==1||row.profileId!==state.profileId||!/^[a-f0-9]{32}$/.test(row.id||''))throw Error('Výstup nepatří vybranému profilu.');
      if(row.appId!==appId){if(appId==='documents')continue;throw Error('Výstup nepatří vybrané aplikaci.');}
      if(row.state!=='published'||row.archived===true)continue;
      if(row.url!==root.location.origin+'/o/'+row.id||!canonicalOutput(row.url)||!Number.isSafeInteger(row.publishedRevision)||row.publishedRevision<0)throw Error('Neplatný publikovaný výstup.');
-     const snapshot=await client.getPublicOutput(row.id);check();if(snapshot?.schemaVersion!==1||snapshot.id!==row.id||snapshot.appId!==appId||snapshot.publishedRevision!==row.publishedRevision)throw Error('Publikovaný výstup se během načítání změnil.');
+     const snapshot=snapshots[index];check();if(snapshot?.schemaVersion!==1||snapshot.id!==row.id||snapshot.appId!==appId||snapshot.publishedRevision!==row.publishedRevision)throw Error('Publikovaný výstup se během načítání změnil.');
      if(!['kiosk','web','nsp'].includes(snapshot.presentation?.mode))continue;
      const weatherVariant=appId==='weather'?snapshot.payload?.weatherStyle:'';
      if(appId==='weather'&&!['standard','station'].includes(weatherVariant))throw Error('Publikované počasí nemá platný typ zobrazení.');
@@ -273,6 +278,15 @@
     if(!previous||preferredOutput(candidate,previous)>0)sources.set(candidate.sourceKey,candidate);
    }
    return {items:[...sources.values()],allItems:[...items.values()],check};
+  }
+  const choiceFlights=new Map();
+  function outputChoices(appId){
+   const profileId=root.EduvizeAdminAuth?.status?.().profileId||'';
+   const key=appId+':'+profileId,existing=choiceFlights.get(key);
+   if(existing)return existing;
+   const flight=outputChoicesUncached(appId);choiceFlights.set(key,flight);
+   flight.finally(()=>{if(choiceFlights.get(key)===flight)choiceFlights.delete(key);}).catch(()=>{});
+   return flight;
   }
   async function galleryOutputs(kind='album',prepare=false){
    let result=await outputChoices('gallery');result.check();
@@ -339,15 +353,15 @@
    }
    return pickOutput(item,result.items,schoolSystem);
   }
-  async function resolveOutput(item){
+  async function resolveOutput(item,{prepare=true}={}){
    if(item.type!=='app'||!Object.hasOwn(names,item.target))throw Error('Vyberte aplikaci Eduvize.');
-   let result=await outputChoices(item.target);result.check();
-   let selected=pickPublished(item,result,item.target==='school-systems'?await currentSchoolSystem():null);
+   const [initial,schoolSystem]=await Promise.all([outputChoices(item.target),item.target==='school-systems'?currentSchoolSystem():Promise.resolve(null)]);let result=initial;result.check();
+   let selected=pickPublished(item,result,schoolSystem);
    if(!selected&&item.target==='gallery'){
-    const galleries=await galleryOutputs(item.gallerySourceType==='website'?'website':'album',true);galleries.check();
+    const galleries=await galleryOutputs(item.gallerySourceType==='website'?'website':'album',prepare);galleries.check();
     selected=pickPublished(item,galleries)||galleries.items[0]||null;
    }
-   if(!selected&&!result.items.length&&root.EduvizeKioskAutoOutputs.savedApps.includes(item.target)){
+   if(prepare&&!selected&&!result.items.length&&root.EduvizeKioskAutoOutputs.savedApps.includes(item.target)){
     const prepared=await root.EduvizeKioskAutoOutputs.ensure(item.target);
     result=await outputChoices(item.target);result.check();
     selected=result.allItems.find(row=>row.id===prepared.id)||null;
@@ -356,7 +370,7 @@
    // The saved Day clock binds its publication to the saved presentation.
    // A second Kiosk publication cannot be derived from an NSP/Web setting;
    // the parent Kiosk runtime supports those published child modes directly.
-   if(selected&&selected.mode!=='kiosk'&&item.target!=='day-progress')selected={...selected,...await root.EduvizeKioskAutoOutputs.ensure(item.target,selected)};
+   if(prepare&&selected&&selected.mode!=='kiosk'&&item.target!=='day-progress')selected={...selected,...await root.EduvizeKioskAutoOutputs.ensure(item.target,selected)};
    if(!selected)throw Error(result.items.length?'Vyberte zdroj aplikace pro tlačítko '+(item.label||names[item.target])+'.':'Aplikace '+names[item.target]+' zatím nemá publikovaný výstup. Zveřejněte alespoň jeden odkaz v její administraci.');
    return selected;
   }
@@ -368,7 +382,7 @@
    if(item.target==='gallery'){
     const typeLabel=document.createElement('label'),type=document.createElement('select'),sourceLabel=document.createElement('label'),source=document.createElement('select'),note=document.createElement('p');
     typeLabel.className=sourceLabel.className='edu-admin__field';typeLabel.textContent='Zdroj fotogalerie';sourceLabel.textContent='Album nebo webová galerie';
-    if(!['album','website'].includes(item.gallerySourceType))type.add(new Option('Všechna zveřejněná alba','all'));
+    type.add(new Option('Všechna zveřejněná alba','all'));
     type.add(new Option('Album uložené v Eduvizi','album'));type.add(new Option('Galerie na webu školy','website'));
     type.value=item.gallerySourceType||'all';typeLabel.append(type);sourceLabel.append(source);
     note.className='edu-admin__hint kiosk-app-source-note';note.setAttribute('role','status');host.append(typeLabel,sourceLabel,note);
@@ -386,7 +400,7 @@
       note.textContent=result.items.length?'':'V aplikaci Fotogalerie zatím není uložené album pro tento zdroj.';
      }catch(error){if(current===request&&note.isConnected)note.textContent='Zdroje se nepodařilo načíst: '+error.message;}
     };
-    type.onchange=()=>{item.gallerySourceType=type.value==='all'?undefined:type.value;delete item.appUrl;onChange();void refresh();};
+    type.onchange=()=>{item.gallerySourceType=type.value==='all'?undefined:type.value;delete item.appUrl;onChange();if(type.value==='all')root.EduvizeKioskGalleryPreview?.refresh();void refresh();};
     source.onchange=()=>{item.appUrl=source.value;onChange();};
     void refresh();return;
    }
@@ -425,7 +439,7 @@
     select.onchange=()=>{const row=availableRows.find(entry=>entry.url===select.value);if(!row)return;item.appUrl=row.url;onChange();};
    }).catch(error=>{if(note.isConnected)note.textContent='Zdroje se nepodařilo načíst: '+error.message;});
   }
-  root.EduvizeKioskApps = Object.freeze({urls, names, schoolViews, schoolProviders, schoolSettings, setSchoolSetting, schoolEditor, outputEditor, outputChoices, galleryOutputs, resolveOutput, canonicalOutput, selectApp, buttonKey, draftPlaceholder, weatherText, setWeatherText, identify, normalize, weatherStyle, setWeatherStyle, resolve:resolveForOutput, resolveForOpen, isImageViewer, imageSource, refreshUrl, version});
+  root.EduvizeKioskApps = Object.freeze({urls, names, schoolViews, schoolProviders, schoolSettings, setSchoolSetting, schoolEditor, outputEditor, outputChoices, galleryOutputs, resolveOutput, resolvePreviewUrl, canonicalOutput, selectApp, buttonKey, draftPlaceholder, weatherText, setWeatherText, identify, normalize, weatherStyle, setWeatherStyle, resolve:resolveForOutput, resolveForOpen, isImageViewer, imageSource, refreshUrl, version});
 })(window);
 
 

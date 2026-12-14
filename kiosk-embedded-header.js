@@ -16,6 +16,11 @@ ${light?'html[data-kiosk-header="light"][data-kiosk-app] :is(.edu-output-header,
   if(style.textContent!==css)style.textContent=css;
   doc.documentElement.dataset.kioskHeader=skin;
   doc.documentElement.classList.toggle('edu-menu-app-header',light);
+  for(const header of doc.querySelectorAll(selector)){
+   header.style.setProperty('background',light?'var(--ev-bg,#fff)':'var(--ev-primary,#633)','important');
+   header.style.setProperty('color',light?'var(--ev-text,#322)':'var(--ev-primary-text,#fff)','important');
+   header.style.setProperty('border-bottom',light?'3px solid var(--ev-secondary,#dca)':'0','important');
+  }
   for(const child of doc.querySelectorAll('iframe'))visit(child,skin);
  }
  root.EduvizeKioskEmbeddedHeader=Object.freeze({apply(frame,skin){if(frame&&['light','dark'].includes(skin))visit(frame,skin);}});

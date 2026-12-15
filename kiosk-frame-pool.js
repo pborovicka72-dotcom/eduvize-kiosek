@@ -19,8 +19,12 @@
  }
  function deactivate(){hide(active);active=null;base().classList.remove('hidden');base().style.opacity='';base().style.pointerEvents='';}
  function current(){return active?.frame||base();}
- function readyUrl(item){
+ function readyUrl(item,latestDetails){
   const entry=entries.get(key(item));
+  if(entry&&latestDetails&&(entry.url!==new URL(latestDetails.url,location.href).href||entry.details?.childOutputId!==latestDetails.childOutputId||entry.details?.childPublishedRevision!==latestDetails.childPublishedRevision)){
+   remove(entry);
+   return null;
+  }
   return entry?.url&&entry.status!=='error'&&entry.revision===revision&&entry.signature===signature(item)?new URL(entry.url,location.href):null;
  }
  function isReady(url){return [...entries.values()].some(entry=>entry.url===url&&entry.status==='ready'&&entry.revision===revision);}

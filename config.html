@@ -110,7 +110,7 @@ async function refreshGallerySources(){
  catch(error){if(request===galleryPreviewRequest){galleryPreviewProfile=profileId;galleryPreviewRows=[];galleryPreviewState='error';$('status').textContent='Alba pro náhled se nepodařilo načíst: '+error.message;syncPreviewFrame();}}
 }
 const previewOutputCache=new Map();let previewSendRevision=0;
-async function resolvedPreviewSnapshot(snapshot,onUpdate){
+async function resolvedPreviewSnapshot(snapshot){
  const profile=window.EduvizeAdminAuth.status().profileId;
  const jobs=[];
  const pages=[...(snapshot.pages||[])].sort((a,b)=>Number(b.id===snapshot.previewPage)-Number(a.id===snapshot.previewPage));
@@ -122,7 +122,6 @@ async function resolvedPreviewSnapshot(snapshot,onUpdate){
    if(!cached||Date.now()-cached.at>5000)previewOutputCache.set(key,{at:Date.now(),promise:window.EduvizeKioskApps.resolveOutput(button,{prepare:false}).then(row=>({url:row.url})).catch(error=>({error:error.message}))});
    const result=await previewOutputCache.get(key).promise;
    if(result.url)button.appUrl=result.url;else button.previewError=result.error||'Publikovaný výstup není dostupný.';
-   onUpdate?.();
   });
  }
  let cursor=0;
@@ -139,7 +138,7 @@ snapshot.previewRevision=previewRevision;
 if(previewResetPending){snapshot.previewPage='home';snapshot.previewReset=true;}
 const sendRevision=++previewSendRevision;
 const data=structuredClone(snapshot),send=()=>{if(sendRevision!==previewSendRevision||!profileConfigReady)return;const next=structuredClone(data);if(livePreviewView)next.previewView=livePreviewView;for(const frame of frames)if(frame.isConnected)frame.contentWindow?.postMessage({type:'eduvize-kiosk-preview',config:next},location.origin);};
-send();void resolvedPreviewSnapshot(data,send);}window.addEventListener('message',e=>{if(e.origin!==location.origin)return;if(e.data?.type==='eduvize-kiosk-preview-ready'){const frame=[kioskSegmentHost?.querySelector('iframe')].find(f=>f?.contentWindow===e.source);if(frame)syncPreviewFrame(frame);}if(e.data?.type==='eduvize-kiosk-preview-view'&&e.source===kioskSegmentHost?.querySelector('iframe')?.contentWindow){if(e.data.revision!==previewRevision)return;livePreviewView=e.data.view;previewResetPending=false;}});function persistSegment(){c.layoutOrientation=segOrientation;c.layoutStyle=segStyle;c.layoutBlock=segBlock}
+void resolvedPreviewSnapshot(data).then(send).catch(error=>{if(sendRevision===previewSendRevision)$('status').textContent='Náhled kiosku se nepodařilo připravit: '+error.message;});}window.addEventListener('message',e=>{if(e.origin!==location.origin)return;if(e.data?.type==='eduvize-kiosk-preview-ready'){const frame=[kioskSegmentHost?.querySelector('iframe')].find(f=>f?.contentWindow===e.source);if(frame)syncPreviewFrame(frame);}if(e.data?.type==='eduvize-kiosk-preview-view'&&e.source===kioskSegmentHost?.querySelector('iframe')?.contentWindow){if(e.data.revision!==previewRevision)return;livePreviewView=e.data.view;previewResetPending=false;}});function persistSegment(){c.layoutOrientation=segOrientation;c.layoutStyle=segStyle;c.layoutBlock=segBlock}
 let schoolWeather=null,schoolTransport=null,schoolIdentity=null,linkedRequest=0;async function refreshWeatherSettings(strict=false){const request=++linkedRequest;try{const linked=await window.EduvizeKioskWeather.loadBundle();if(request!==linkedRequest){if(strict)throw Error('Aktivní profil se během načítání změnil. Zkuste odkaz vytvořit znovu.');return;}if(!linked){schoolWeather=null;schoolTransport=null;schoolIdentity=null;if(strict)throw Error('Nastavení aktivního profilu není ověřené.');return;}schoolWeather=linked.weather;schoolTransport=linked.transport;schoolIdentity=linked.school;const before=JSON.stringify(c);window.EduvizeKioskWeather.apply(c,schoolWeather);window.EduvizeKioskWeather.applyTransport(c,schoolTransport);if(JSON.stringify(c)!==before)render();}catch(error){if(request!==linkedRequest){if(strict)throw error;return;}schoolWeather=null;schoolTransport=null;schoolIdentity=null;$('status').textContent='Nastavení navázaných aplikací se nepodařilo načíst: '+error.message;if(strict)throw error;}}
 window.addEventListener('eduvize-admin-auth-change',()=>void refreshWeatherSettings());document.addEventListener('DOMContentLoaded',()=>void refreshWeatherSettings(),{once:true});
 let newsRequest=0;async function refreshNewsSources(){const request=++newsRequest,profileId=window.EduvizeAdminAuth.status().profileId;try{const found=await window.EduvizeKioskNews.load();if(request!==newsRequest||profileId!==window.EduvizeAdminAuth.status().profileId)return;if(found){const previous=JSON.stringify(newsSourceCatalog),before=JSON.stringify(c);newsSourceCatalog=found;window.EduvizeKioskNews.applyCatalog(c,found);if(JSON.stringify(c)!==before||JSON.stringify(found)!==previous)render();}}catch(error){if(request===newsRequest)$('status').textContent='Zdroje aktualit se nepodařilo načíst: '+error.message;}}

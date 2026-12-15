@@ -363,6 +363,12 @@
     const galleries=await galleryOutputs(item.gallerySourceType==='website'?'website':'album',prepare);galleries.check();
     selected=pickPublished(item,galleries)||galleries.items[0]||null;
    }
+   if(prepare&&!selected&&item.target!=='day-progress'){
+    const sources=result.allItems.filter(row=>row.mode!=='kiosk');
+    const current=canonicalOutput(item.appUrl);
+    const source=current?sources.find(row=>row.url===current.href):sources.length===1?sources[0]:null;
+    if(source)selected={...source,...await root.EduvizeKioskAutoOutputs.ensure(item.target,source),mode:'kiosk'};
+   }
    if(prepare&&!selected&&!result.items.length&&item.target!=='day-progress'&&root.EduvizeKioskAutoOutputs.savedApps.includes(item.target)){
     const prepared=await root.EduvizeKioskAutoOutputs.ensure(item.target);
     result=await outputChoices(item.target);result.check();

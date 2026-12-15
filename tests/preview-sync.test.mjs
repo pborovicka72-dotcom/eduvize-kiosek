@@ -52,6 +52,7 @@ for(const mutate of [
 for(const mutate of [()=>context.segOrientation='portrait',()=>context.segStyle=2,()=>context.segBlock=2]){
  acknowledge();context.livePreviewView={page:'home',inFrame:true,frameUrl:'https://example.org/current'};
  const revision=context.previewRevision;mutate();context.syncPreviewFrame();
+ await settle();
  assert.equal(sent.at(-1).config.previewReset,undefined,'Geometry alone must preserve opened content.');
  assert.equal(sent.at(-1).config.previewView.frameUrl,'https://example.org/current');
  assert.equal(sent.at(-1).config.previewRevision,revision+1,'Reject old frame acknowledgements after geometry changes.');

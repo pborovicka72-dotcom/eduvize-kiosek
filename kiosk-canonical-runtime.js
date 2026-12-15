@@ -25,7 +25,7 @@ function readWarm(path){const item=warmValues.get(path);return item&&Date.now()-
 async function verifiedChild(button,s,{fresh=false}={}){
  const key=s.publishedRevision+':'+button.refId,prior=warmChildren.get(key);
  if(!fresh&&prior&&Date.now()-prior.at<15000)return prior.promise;
- const promise=client.getPublicChildDescriptor({parentOutputId:s.id,refId:button.refId,appId:button.appId,parentPublishedRevision:s.publishedRevision,policy:policy(button.appId)}).then(async d=>[d,await client.getPublicOutput(d.outputId)]).then(([d,child])=>{
+ const promise=client.getPublicChildDescriptor({parentOutputId:s.id,refId:button.refId,appId:button.appId,parentPublishedRevision:s.publishedRevision,policy:policy(button.appId)}).then(async d=>[d,await client.getPublicOutput(d.outputId,{fresh})]).then(([d,child])=>{
   if(child.id!==d.outputId||child.appId!==button.appId||child.publishedRevision!==d.publishedRevision||child.presentation?.mode!=='kiosk')throw Error('Neplatný formát vložené aplikace.');
   if(child.presentation.mode==='kiosk'&&(child.presentation.geometry?.registryId!=='kiosk-viewport'||child.presentation.geometry.registryVersion!==1||!(child.presentation.geometry.width>=240)||!(child.presentation.geometry.height>=240)))throw Error('Neplatný formát vložené aplikace.');
   resolvedChildren.set(button.refId,child.id);storeWarm(warmPath(child.id),child);return {d,child};
@@ -259,12 +259,13 @@ async function resolveDetails(item,activate){
  if(stopped||!current)throw Error('Výstup není dostupný.');const ticket=epoch,s=current.snapshot;
  const button=s.payload.pages.flatMap(p=>p.buttons).find(b=>b.id===item.id);
  if(!button)throw Error('Akce není součástí publikovaného kiosku.');
- let url,childPresentation=null,childOutputId=null,sandbox='allow-scripts allow-same-origin allow-forms',allow='autoplay; fullscreen';
+ let url,childPresentation=null,childOutputId=null,childPublishedRevision=null,sandbox='allow-scripts allow-same-origin allow-forms',allow='autoplay; fullscreen';
  if(button.type==='child-output'){
   const {d,child}=await verifiedChild(button,s,{fresh:true});
   childPresentation=child.presentation;
   url=new URL(d.renderer.url,location.origin);
   childOutputId=child.id;
+  childPublishedRevision=child.publishedRevision;
  }else if(button.type==='documents-library'){
   if(!/^[a-f0-9]{32}$/.test(button.publicProfile||''))throw Error('Neplatný školní profil dokumentů.');
   url=new URL('/display',location.origin);
@@ -277,7 +278,7 @@ async function resolveDetails(item,activate){
  else if(button.type==='media'){const m=s.media.find(m=>m.id===button.mediaId);if(!m||m.url!=='/api/public/v1/outputs/'+s.id+'/media/'+m.id)throw Error('Médium není součástí výstupu.');url=new URL(m.url,location.origin);sandbox='';allow='';}
  else throw Error('Neplatná cílová akce.');
  if(ticket!==epoch||stopped)throw Error('Publikace se změnila.');
- const details={url,sandbox,allow,childPresentation,childOutputId};
+ const details={url,sandbox,allow,childPresentation,childOutputId,childPublishedRevision};
  if(activate)activateDetails(button,details);
  return details;
 }

@@ -180,7 +180,7 @@ async function wrap(id){
  try{await load(id);}catch(error){loading.remove();main.replaceChildren(...previous);throw error;}
  const p=current.snapshot.presentation;if(p.mode==='web'){loading.remove();main.replaceChildren(...previous);return false;}
  const g=p.geometry;let width,height;if(p.mode==='nsp'){const rect=root.EduvizeNSPLayouts.layouts[g.orientation]?.[g.layoutId]?.[g.segmentId-1];if(!rect)throw Error('Neplatná geometrie kiosku.');[width,height]=rect;}else{width=g.width;height=g.height;}
- frame.style.width=width+'px';frame.style.height=height+'px';document.body.style.overflow='hidden';const fit=()=>{frame.style.transform=root.EduvizeNSPViewportFit.transform(innerWidth,innerHeight,width,height);};fit();root.addEventListener('resize',fit);
+ frame.style.width=width+'px';frame.style.height=height+'px';document.body.style.overflow='hidden';const fit=()=>{frame.style.transform='scale('+Math.min(innerWidth/width,innerHeight/height)+')';};fit();root.addEventListener('resize',fit);
  const config=current.projection.config;
  const home=config.pages?.find(page=>page.id==='home');
  const waitForInitialContent=config.menuLayout!==false&&home?.buttons?.some(button=>button.type==='app'&&button.target===config.defaultApp);

@@ -109,7 +109,7 @@ async function refreshGallerySources(){
  try{const result=await window.EduvizeKioskApps.galleryOutputs('album',true);if(request!==galleryPreviewRequest||profileId!==window.EduvizeAdminAuth.status().profileId)return;galleryPreviewProfile=profileId;galleryPreviewRows=result.items;galleryPreviewState='ready';syncPreviewFrame();}
  catch(error){if(request===galleryPreviewRequest){galleryPreviewProfile=profileId;galleryPreviewRows=[];galleryPreviewState='error';$('status').textContent='Alba pro náhled se nepodařilo načíst: '+error.message;syncPreviewFrame();}}
 }
-const previewOutputCache=new Map();let previewSendRevision=0;
+const previewOutputCache=new Map();let previewSendRevision=0,lastPreviewContentKey='';
 async function resolvedPreviewSnapshot(snapshot){
  const profile=window.EduvizeAdminAuth.status().profileId;
  const jobs=[];
@@ -133,9 +133,13 @@ function syncPreviewFrame(target){if(!profileConfigReady)return;const allFrames=
 const layoutKey=JSON.stringify([snapshot.menuLayout,snapshot.menuPosition,snapshot.tileCount,snapshot.defaultApp,$('kiosk-output-type').value]);
 if(previewLayoutKey&&previewLayoutKey!==layoutKey)resetPreviewToHome();
 previewLayoutKey=layoutKey;
-const geometryKey=JSON.stringify([segOrientation,segStyle,segBlock]);if(previewGeometryKey&&previewGeometryKey!==geometryKey)previewRevision++;previewGeometryKey=geometryKey;
+const geometryKey=JSON.stringify([segOrientation,segStyle,segBlock]),geometryChanged=!!previewGeometryKey&&previewGeometryKey!==geometryKey;if(geometryChanged)previewRevision++;previewGeometryKey=geometryKey;
 snapshot.previewRevision=previewRevision;
 if(previewResetPending){snapshot.previewPage='home';snapshot.previewReset=true;}
+const contentKeySnapshot=structuredClone(snapshot);for(const key of ['previewRevision','layoutOrientation','layoutStyle','layoutBlock'])delete contentKeySnapshot[key];
+const contentKey=JSON.stringify(contentKeySnapshot),geometryOnly=geometryChanged&&lastPreviewContentKey===contentKey;
+lastPreviewContentKey=contentKey;
+if(geometryOnly)snapshot.previewGeometryOnly=true;
 const sendRevision=++previewSendRevision;
 const data=structuredClone(snapshot),send=()=>{if(sendRevision!==previewSendRevision||!profileConfigReady)return;const next=structuredClone(data);if(livePreviewView)next.previewView=livePreviewView;for(const frame of frames)if(frame.isConnected)frame.contentWindow?.postMessage({type:'eduvize-kiosk-preview',config:next},location.origin);};
 void resolvedPreviewSnapshot(data).then(send).catch(error=>{if(sendRevision===previewSendRevision)$('status').textContent='Náhled kiosku se nepodařilo připravit: '+error.message;});}window.addEventListener('message',e=>{if(e.origin!==location.origin)return;if(e.data?.type==='eduvize-kiosk-preview-ready'){const frame=[kioskSegmentHost?.querySelector('iframe')].find(f=>f?.contentWindow===e.source);if(frame)syncPreviewFrame(frame);}if(e.data?.type==='eduvize-kiosk-preview-view'&&e.source===kioskSegmentHost?.querySelector('iframe')?.contentWindow){if(e.data.revision!==previewRevision)return;livePreviewView=e.data.view;previewResetPending=false;}});function persistSegment(){c.layoutOrientation=segOrientation;c.layoutStyle=segStyle;c.layoutBlock=segBlock}
@@ -146,7 +150,7 @@ window.addEventListener('eduvize-admin-auth-change',()=>{previewOutputCache.clea
 schoolEditor=window.EduvizeSchool.editor($('schoolEditor'),()=>c,()=>renderPreview());$('kiosk-output-type').value=['web','kiosk'].includes(c.outputType)?c.outputType:'nsp';render();$('kiosk-output-type').addEventListener('change',()=>{c.outputType=$('kiosk-output-type').value;saveConfig(c);if(kioskPicker)syncKioskOutputType()});try{renderSegments()}catch(error){console.error('Kiosk segment picker failed:',error);const note=document.createElement('p');note.textContent='Výběr segmentů se nepodařilo načíst. Ostatní nastavení kiosku zůstávají dostupná.';kioskSegmentHost.append(note)}</script>
 <script id="eduvize-profile-adapter">
 window.EduvizeProfileAdapter={app:"kiosk",validate:()=>{},read:()=>{sync();const {newsSources,...data}=structuredClone(c);return {schemaVersion:1,data};},
-apply:async config=>{if(!config.data||!Array.isArray(config.data.pages))throw Error('Profil neobsahuje platnou konfiguraci kiosku.');const expectedProfileId=window.EduvizeAdminAuth.status().profileId;profileConfigReady=false;document.body.classList.remove('kiosk-profile-ready');schoolWeather=null;schoolTransport=null;schoolIdentity=null;applyImportedConfig(config.data);if(window.EduvizeAdminAuth.status().profileId!==expectedProfileId)throw Error('Profil se během načítání změnil.');appliedProfileId=expectedProfileId;profileConfigReady=true;document.body.classList.add('kiosk-profile-ready');syncPreviewFrame();void refreshGallerySources();void refreshWeatherSettings();}};
+apply:async config=>{if(!config.data||!Array.isArray(config.data.pages))throw Error('Profil neobsahuje platnou konfiguraci kiosku.');const expectedProfileId=window.EduvizeAdminAuth.status().profileId;profileConfigReady=false;lastPreviewContentKey='';document.body.classList.remove('kiosk-profile-ready');schoolWeather=null;schoolTransport=null;schoolIdentity=null;applyImportedConfig(config.data);if(window.EduvizeAdminAuth.status().profileId!==expectedProfileId)throw Error('Profil se během načítání změnil.');appliedProfileId=expectedProfileId;profileConfigReady=true;document.body.classList.add('kiosk-profile-ready');syncPreviewFrame();void refreshGallerySources();void refreshWeatherSettings();}};
 window.dispatchEvent(new Event("eduvize-profile-adapter-ready"));
 </script>
 <script>

@@ -18,9 +18,12 @@ const groups = libraryGroups([
   item(5, 'weather', 'Meteostanice', 2, '2026-01-01T00:00:00Z', 'nsp', 'Obrazovka A'),
   item(6, 'weather', 'Počasí', 2, '2026-01-01T00:00:00Z', 'nsp', 'Obrazovka B'),
   item(7, 'news', 'Zdroj A', 2, '2026-03-01T00:00:00Z', 'web'),
+  item(8, 'menu', 'Jídelna A', 2, '2026-01-01T00:00:00Z', 'nsp', 'Obrazovka'),
+  item(9, 'menu', 'Jídelna B', 2, '2026-01-01T00:00:00Z', 'nsp', 'Obrazovka'),
 ]);
-assert.equal(groups.length, 4);
+assert.equal(groups.length, 6);
 const news = groups.find(group => group.name === 'Zdroj A');
 assert.deepEqual(Array.from(news.links, link => link.id), [id(2), id(3)]);
 assert.equal(news.members.length, 3);
 assert.deepEqual(Array.from(groups.filter(group => group.appId === 'weather'), group => group.name), ['Meteostanice', 'Počasí']);
+assert.deepEqual(Array.from(groups.filter(group => group.appId === 'menu'), group => group.name), ['Jídelna A', 'Jídelna B']);

@@ -68,7 +68,7 @@
     for (const item of items) {
       const p = item.presentation;
       if (p?.mode !== 'nsp' || p.geometry?.registryId !== 'nsp-4k' || !Object.hasOwn(APPS, item.appId)) continue;
-      const name = (['news', 'school-systems', 'weather'].includes(item.appId) ? item.sourceName || item.label :
+      const name = (['news', 'school-systems', 'weather', 'menu', 'gallery'].includes(item.appId) ? item.sourceName || item.label :
         item.label || item.sourceName) || APPS[item.appId];
       const key = JSON.stringify([item.appId, name.trim().toLocaleLowerCase('cs')]);
       if (!groups.has(key)) groups.set(key, { key, appId: item.appId, name: name.trim(), links: [] });

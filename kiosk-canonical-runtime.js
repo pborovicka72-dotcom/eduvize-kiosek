@@ -3,6 +3,8 @@
 const policies={'menu':'/jidelnicek/published.html','weather':'/pocasi/published','transport':'/eduvize-jizdni-rady/published.html','holidays':'/eduvize-svatky/published.html','wisdom':'/eduvize-moudrost-dne/published.html','documents':'/eduvize-dokumenty/published.html','news':'/aktuality/published','school-systems':'/skolni-systemy/published.html','day-progress':'/prubeh-dne/','school-calendar':'/eduvize-skolni-kalendar/published.html','gallery':'/eduvize-styly/fotogalerie/published.html'};
 let current=null,client=null,host=null,runtime=null,stopped=false,epoch=0,activeChild=null,previewChild=null;
 const preparedActions=new Map();
+const pendingPrepared=new Map();
+let lastBackgroundVerification=Date.now(),backgroundVerificationRunning=false;
 const previewSnapshots=new Map();
 const preparedPreviewSnapshots=new Map();
 function previewSnapshot(id){
@@ -288,10 +290,23 @@ async function resolveDetails(item,activate){
  return details;
 }
 function resolve(item){return resolveDetails(item,true).then(result=>result.url);}
-async function prepare(item){
- const details=await resolveDetails(item,false);
- preparedActions.set(item.id,{outputId:current.snapshot.id,revision:current.snapshot.publishedRevision,details});
- return details;
+async function prepare(item,{fresh=false}={}){
+ const snapshot=current?.snapshot,cached=preparedActions.get(item.id);
+ if(!fresh&&snapshot&&cached?.outputId===snapshot.id&&cached.revision===snapshot.publishedRevision)return cached.details;
+ if(pendingPrepared.has(item.id))return pendingPrepared.get(item.id);
+ const task=resolveDetails(item,false).then(details=>{
+  if(current?.snapshot.id===snapshot.id&&current.snapshot.publishedRevision===snapshot.publishedRevision)preparedActions.set(item.id,{outputId:snapshot.id,revision:snapshot.publishedRevision,verifiedAt:Date.now(),details});
+  return details;
+ }).finally(()=>{if(pendingPrepared.get(item.id)===task)pendingPrepared.delete(item.id);});
+ pendingPrepared.set(item.id,task);return task;
+}
+async function refreshPrepared(){
+ if(stopped||backgroundVerificationRunning||!current)return;
+ backgroundVerificationRunning=true;lastBackgroundVerification=Date.now();
+ const snapshot=current.snapshot,items=snapshot.payload.pages.flatMap(page=>page.buttons).filter(button=>button.type==='child-output'&&preparedActions.has(button.id));
+ let cursor=0;
+ try{await Promise.all(Array.from({length:Math.min(4,items.length)},async()=>{while(!stopped&&current?.snapshot.id===snapshot.id&&current.snapshot.publishedRevision===snapshot.publishedRevision&&cursor<items.length){try{await prepare(items[cursor++],{fresh:true});}catch{}}}));}
+ finally{backgroundVerificationRunning=false;}
 }
 function activatePrepared(item,url){
  const prepared=preparedActions.get(item.id),s=current?.snapshot;
@@ -393,7 +408,7 @@ function remoteSnapshot(){
 function activate(id){if(stopped)return;if(id==='home'){host.activity();document.getElementById('home').click();return;}if(id==='back'){host.activity();document.getElementById('back').click();return;}const match=/^control:(\d{1,2})$/.exec(id);if(match){const snapshot=remoteSnapshot(),entry=remoteControls[Number(match[1])];if(snapshot.activeRefId&&entry&&snapshot.items.some(item=>item.id===id&&item.label===entry.label)){host.activity();entry.element.click();}return;}const b=[...document.querySelectorAll('#tiles button.tile')].find(b=>!b.disabled&&b.dataset.publicationButtonId===id);if(b){host.activity();b.click();}}
 function attach(native){
  if(host||!current)throw Error('Neplatná inicializace přehrávače.');host=native;
- runtime=root.EduvizeOutputRuntime.start({appId:'kiosk',outputId:current.snapshot.id,render(snapshot){if(stopped)return;if(snapshot.publishedRevision!==current.snapshot.publishedRevision){activeChild=null;epoch++;root.dispatchEvent(new Event('eduvize-kiosk-remote-stop'));}if(snapshot.publishedRevision!==current.snapshot.publishedRevision){warmChildren.clear();warmValues.clear();preparedActions.clear();}current={snapshot,projection:project(snapshot)};native.apply(structuredClone(current.projection.config));root.setTimeout(warmAll,0);},clear,onReady(){if(stopped)return;paint('ready');void verifyActiveChild();},onError:pendingError});
+ runtime=root.EduvizeOutputRuntime.start({appId:'kiosk',outputId:current.snapshot.id,render(snapshot){if(stopped)return;if(snapshot.publishedRevision!==current.snapshot.publishedRevision){activeChild=null;epoch++;root.dispatchEvent(new Event('eduvize-kiosk-remote-stop'));}if(snapshot.publishedRevision!==current.snapshot.publishedRevision){warmChildren.clear();warmValues.clear();preparedActions.clear();pendingPrepared.clear();}current={snapshot,projection:project(snapshot)};native.apply(structuredClone(current.projection.config));root.setTimeout(warmAll,0);},clear,onReady(){if(stopped)return;paint('ready');void verifyActiveChild();if(Date.now()-lastBackgroundVerification>=45000)void refreshPrepared();},onError:pendingError});
  root.addEventListener('pagehide',()=>{runtime.stop();clear();},{once:true});
 }
 root.EduvizeKioskCanonicalRuntime=Object.freeze({load,wrap,resolve,prepare,activatePrepared,activatePreparedPreview,resolveLink,attach,activate,remoteSnapshot,previewRemoteSnapshot,activatePreviewControl,unavailable:childUnavailable,childOwnsFormat,embeddedPresentationFor,preparePreview,primePreview,warmValue:readWarm,warmData:warmDataForPath,identity:()=>!stopped&&current?.projection.identity});

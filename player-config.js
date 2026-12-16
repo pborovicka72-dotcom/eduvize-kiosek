@@ -273,7 +273,7 @@
           const line = document.createElement('div'); line.className = 'player-available-link';
           const description = document.createElement('div'); description.className = 'player-link-meta';
           const g = item.presentation.geometry;
-          const preview = document.createElement('span'); preview.className = 'player-link-preview';
+          const preview = document.createElement('span'); preview.className = 'player-link-preview edu-link-preview';
           const previewShape = document.createElement('span'); previewShape.className = 'player-link-shape';
           miniShape(previewShape, g.orientation, g.layoutId);
           previewShape.querySelectorAll('.player-segment-shape').forEach(shape => shape.classList.toggle('is-selected', Number(shape.textContent) === g.segmentId));
@@ -289,11 +289,14 @@
             (interaction ? 'M9 12V5a2 2 0 0 1 4 0v5l2-1 5 3v5l-3 4h-6l-6-7a2 2 0 0 1 3-2l1 1M3 5H1M5 2V0M2 9l-2 1' :
               'M3 4h18v13H3zM8 21h8M12 17v4') + '"/></svg>';
           preview.append(previewShape, interactionIcon);
-          const caption = document.createElement('small'); caption.textContent = 'Styl ' + g.layoutId;
-          description.append(preview, caption);
-          const link = document.createElement('a'); link.href = '/o/' + item.id;
-          link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Otevřít ↗';
-          line.append(description, link); links.append(line);
+          const caption = document.createElement('span'); caption.className = 'player-link-caption';
+          const heading = document.createElement('strong'); heading.textContent = item.label || item.sourceName || source.name;
+          const size = model.layout(g.orientation, Number(g.layoutId))[Number(g.segmentId) - 1];
+          const facts = document.createElement('small'); facts.textContent =
+            (g.orientation === 'portrait' ? 'Na výšku' : 'Na šířku') + ' · Styl ' + g.layoutId +
+            ' · ' + size.width + ' × ' + size.height + ' px · ' + interactionLabel;
+          caption.append(heading, facts); description.append(preview, caption);
+          line.append(description); links.append(line);
         }
         const actions = document.createElement('div'); actions.className = 'player-source-actions';
         const create = settingsLink(appId, null, 'Vytvořit další výstup →');
@@ -315,10 +318,9 @@
         outputCount(segment.entries.length));
       box.style.left = rect.x / rect.canvasWidth * 100 + '%'; box.style.top = rect.y / rect.canvasHeight * 100 + '%';
       box.style.width = rect.width / rect.canvasWidth * 100 + '%'; box.style.height = rect.height / rect.canvasHeight * 100 + '%';
-      const number = document.createElement('strong'); number.textContent = 'Segment ' + rect.id;
-      const info = document.createElement('small'); info.textContent = segment.entries.length ?
-        outputCount(segment.entries.length) : 'Přetáhněte obsah';
-      box.append(number, info);
+      const badge = document.createElement('span'); badge.className = 'player-segment-badge';
+      badge.textContent = String(rect.id); badge.title = 'Segment ' + rect.id + ', ' + outputCount(segment.entries.length);
+      box.append(badge);
       dragTarget(box, rect.id); host.append(box);
     }
     const lanes = $('segment-lanes'); lanes.replaceChildren();

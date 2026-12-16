@@ -16,12 +16,13 @@
     news: (location.origin+"/aktuality/?display=1&v=20261101-all-align-9")
   });
   const names=Object.freeze({gallery:'Fotogalerie','school-calendar':'Školní kalendář','day-progress':'Průběh dne',menu:'Jídelníček','school-systems':'Školní informační systémy',weather:'Počasí',holidays:'Svátky a jmeniny',transport:'Jízdní řády',wisdom:'Moudrost dne',documents:'Dokumenty školy',news:'Aktuality školy'});
+  const settingsPaths=Object.freeze({gallery:'/eduvize-styly/fotogalerie/config.html','school-calendar':'/eduvize-skolni-kalendar/config.html','day-progress':'/prubeh-dne/config.html',menu:'/jidelnicek/config.html','school-systems':'/skolni-systemy/config.html',weather:'/pocasi/config',holidays:'/eduvize-svatky/config.html',transport:'/eduvize-jizdni-rady/config.html',wisdom:'/eduvize-moudrost-dne/config.html',documents:'/eduvize-dokumenty/config.html',news:'/aktuality/config.html'});
   function draftPlaceholder(item){return ['app','document','image','url'].includes(item?.type)&&String(item.label||'').trim()==='Nové tlačítko'&&['','https://'].includes(String(item.target||'').trim());}
   function selectApp(item,app){if(!urls[app])return;item.type='app';item.target=app;item.label=names[app];delete item.appUrl;delete item.schoolView;delete item.gallerySourceType;}
 
   const schoolViews=Object.freeze({overview:'Školní přehled · žáci',teacher_overview:'Školní přehled · učitelé',timetable:'Rozvrhy tříd · aktuální',permanent:'Rozvrhy tříd · stálé',teacher_timetable:'Rozvrhy učitelů · aktuální',teacher_permanent:'Rozvrhy učitelů · stálé',changes:'Suplování',staffchanges:'Náhrady učitelů',guards:'Změny dozorů',events:'Veřejné akce',notices:'Oznámení',substitution_overview:'Přehled suplování'});
   const schoolProviders=Object.freeze({bakalari:'Bakaláři',edupage:'EduPage',edookit:'Edookit',skolaonline:'Škola OnLine'});
-    function schoolSettings(item){
+  function schoolSettings(item){
     let legacy='';
     try{if(identify(item.appUrl)==='school-systems')legacy=new URL(item.appUrl).searchParams.get('view')||'';}catch{}
     return {view:Object.hasOwn(schoolViews,item.schoolView)?item.schoolView:Object.hasOwn(schoolViews,legacy)?legacy:''};
@@ -34,11 +35,17 @@
     const settings=schoolSettings(item);
     const label=document.createElement('label');label.className='edu-admin__field';label.textContent='Typ výstupu';
     const select=document.createElement('select');
-    select.add(new Option('Podle nastavení Školních informačních systémů',''));
-    for(const [view,title] of Object.entries(schoolViews))if(view!=='substitution_overview')select.add(new Option(title,view));
-    select.value=settings.view||'';
+    select.disabled=true;select.add(new Option('Zjišťuji zveřejněné přehledy…',''));
     select.onchange=()=>{if(select.value)setSchoolSetting(item,'view',select.value);else{delete item.schoolView;delete item.appUrl;}onChange();};
     label.append(select);host.append(label);
+    void Promise.all([currentSchoolSystem(),outputChoices('school-systems')]).then(([school,result])=>{
+      result.check();if(!label.isConnected||item.target!=='school-systems')return;
+      const available=new Set(result.items.filter(row=>row.schoolSettings?.provider===school.provider).map(row=>row.schoolSettings.view));
+      select.replaceChildren(new Option('Podle nastavení Školních informačních systémů',''));
+      for(const [view,title] of Object.entries(schoolViews))if(available.has(view))select.add(new Option(title,view));
+      select.value=available.has(settings.view)?settings.view:'';select.disabled=false;
+      if(settings.view&&!available.has(settings.view)){delete item.schoolView;delete item.appUrl;onChange();}
+    }).catch(error=>{if(label.isConnected){select.replaceChildren(new Option('Přehledy nejsou dostupné',''));select.title=error.message;}});
   }
 
   function buttonKey(item){return JSON.stringify([item?.type,item?.target,item?.appUrl||'',item?.label||'']);}
@@ -89,15 +96,17 @@
     return config;
   }
   function weatherStyle(item) {
+    if(['standard','station'].includes(item.weatherVariant))return item.weatherVariant;
+    if(item.label==='Meteostanice')return 'station';
     try { return new URL(item.appUrl || item.target).searchParams.get('weather_style') === 'station' ? 'station' : 'standard'; }
     catch { return 'standard'; }
   }
   function setWeatherStyle(item, style) {
     if (item.type !== 'app' || item.target !== 'weather') return;
-    const url = identify(item.appUrl) === 'weather' ? new URL(item.appUrl) : new URL(urls.weather);
-    url.searchParams.set('weather_style', style === 'station' ? 'station' : 'standard');
-    item.appUrl = url.href;
-    item.label = style === 'station' ? 'Meteostanice' : 'Počasí';
+    const previous=weatherStyle(item);
+    item.weatherVariant=style === 'station' ? 'station' : 'standard';
+    delete item.appUrl;
+    if(!item.label||item.label===(previous==='station'?'Meteostanice':'Počasí'))item.label=item.weatherVariant==='station'?'Meteostanice':'Počasí';
   }
   function resolve(item, base) {
     const published=item.type==='app'&&item.target==='documents'?null:canonicalOutput(item.type==='app'?item.appUrl:item.target);if(published)return published;
@@ -169,7 +178,7 @@
   }
   let outputSDK;
   function canonicalOutput(value){try{const u=new URL(value,root.location.href);return u.origin===root.location.origin&&!u.username&&!u.password&&/^\/o\/[a-f0-9]{32}$/.test(u.pathname)&&!u.search&&!u.hash?u:null;}catch{return null;}}
-  function outputSDKReady(){if(typeof root.EduvizeOutputClient?.create==='function')return Promise.resolve();if(!outputSDK)outputSDK=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/eduvize-styly/design-system/output-client.js?v=20261116-link-management-r1';script.onload=()=>typeof root.EduvizeOutputClient?.create==='function'?resolve():reject(Error('Knihovna výstupů není dostupná.'));script.onerror=()=>reject(Error('Knihovna výstupů není dostupná.'));document.head.append(script);}).catch(e=>{outputSDK=null;throw e;});return outputSDK;}
+  function outputSDKReady(){if(typeof root.EduvizeOutputClient?.create==='function')return Promise.resolve();if(!outputSDK)outputSDK=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/eduvize-styly/design-system/output-client.js?v=20261215-latest-kiosk-r1';script.onload=()=>typeof root.EduvizeOutputClient?.create==='function'?resolve():reject(Error('Knihovna výstupů není dostupná.'));script.onerror=()=>reject(Error('Knihovna výstupů není dostupná.'));document.head.append(script);}).catch(e=>{outputSDK=null;throw e;});return outputSDK;}
   function outputDescription(appId,payload){
    if(!payload||typeof payload!=='object')return '';
    if(appId==='menu')return String(payload.name||payload.canteen&&'Jídelna '+payload.canteen||'').slice(0,55);
@@ -183,7 +192,7 @@
    if(appId==='day-progress')return String(payload.title||'').slice(0,55);
    return '';
   }
-  const outputModeNames={web:'Běžná stránka',kiosk:'Kiosek',nsp:'Newline Signage Pro'};
+  const outputModeNames={web:'Starší odkaz',kiosk:'Kiosek',nsp:'Newline Signage Pro'};
   function sourceKey(appId,payload){
    if(appId==='transport')return 'transport';
    if(appId==='wisdom')return 'wisdom';
@@ -204,7 +213,7 @@
   }
   function preferredOutput(a,b){
    const rank={kiosk:3,web:2,nsp:1};
-   return (rank[a.mode]||0)-(rank[b.mode]||0)||a.publishedAt.localeCompare(b.publishedAt)||a.id.localeCompare(b.id);
+   return a.publishedAt.localeCompare(b.publishedAt)||(rank[a.mode]||0)-(rank[b.mode]||0)||a.id.localeCompare(b.id);
   }
   async function outputChoicesUncached(appId){
    if(!Object.hasOwn(names,appId))throw Error('Neznámá aplikace.');
@@ -217,16 +226,29 @@
    for(let page=0;;page++){
     if(page>=100)throw Error('Seznam výstupů je příliš dlouhý.');check();const data=await client.listOutputs({appId:appId==='documents'?'all':appId,profileId:state.profileId,after,limit:100});check();
     if(!data||!Array.isArray(data.items)||data.items.length>100||!(data.nextCursor===null||/^[a-f0-9]{32}$/.test(data.nextCursor||'')))throw Error('Neplatná stránka výstupů.');
+    // The list already carries the published presentation. Fixed-source apps
+    // need only their newest Kiosk publication; fetching every historic Web
+    // and NSP snapshot made one preview perform dozens of extra requests.
+    const fixed=['transport','day-progress','school-calendar','holidays','menu','wisdom','documents'];
+    const kioskRows=data.items.filter(row=>row.appId===appId&&row.state==='published'&&row.archived!==true&&row.publishedSummary?.presentation?.mode==='kiosk');
+    const newest=kioskRows.slice().sort((a,b)=>(a.publishedAt||'').localeCompare(b.publishedAt||'')||a.id.localeCompare(b.id)).at(-1);
+    const eligible=new Set(data.items.filter(row=>{
+      if(row.appId!==appId||row.state!=='published'||row.archived===true)return false;
+      if(appId==='gallery')return row.publishedSummary?.presentation?.mode==='kiosk'||!row.publishedSummary;
+      if(fixed.includes(appId)&&newest)return row.id===newest.id||!row.publishedSummary;
+      return true;
+    }).map(row=>row.id));
     const snapshots=Array(data.items.length);
     for(let start=0;start<data.items.length;start+=8){
      await Promise.all(data.items.slice(start,start+8).map(async(row,index)=>{
-      if(row?.schemaVersion===1&&row.profileId===state.profileId&&/^[a-f0-9]{32}$/.test(row.id||'')&&row.state==='published'&&row.archived!==true)snapshots[start+index]=await client.getPublicOutput(row.id);
+      if(row?.schemaVersion===1&&row.profileId===state.profileId&&/^[a-f0-9]{32}$/.test(row.id||'')&&eligible.has(row.id))snapshots[start+index]=await client.getPublicOutput(row.id);
      }));check();
     }
     for(const [index,row] of data.items.entries()){
      if(row?.schemaVersion!==1||row.profileId!==state.profileId||!/^[a-f0-9]{32}$/.test(row.id||''))throw Error('Výstup nepatří vybranému profilu.');
      if(row.appId!==appId){if(appId==='documents')continue;throw Error('Výstup nepatří vybrané aplikaci.');}
      if(row.state!=='published'||row.archived===true)continue;
+     if(!eligible.has(row.id))continue;
      if(row.url!==root.location.origin+'/o/'+row.id||!canonicalOutput(row.url)||!Number.isSafeInteger(row.publishedRevision)||row.publishedRevision<0)throw Error('Neplatný publikovaný výstup.');
      const snapshot=snapshots[index];check();if(snapshot?.schemaVersion!==1||snapshot.id!==row.id||snapshot.appId!==appId||snapshot.publishedRevision!==row.publishedRevision)throw Error('Publikovaný výstup se během načítání změnil.');
      if(!['kiosk','web','nsp'].includes(snapshot.presentation?.mode))continue;
@@ -246,10 +268,11 @@
    }
    check();const sources=new Map();
    for(const candidate of items.values()){
+    if(candidate.mode!=='kiosk')continue;
     const previous=sources.get(candidate.sourceKey);
     if(!previous||preferredOutput(candidate,previous)>0)sources.set(candidate.sourceKey,candidate);
    }
-   return {items:[...sources.values()],allItems:[...items.values()],check};
+   return {items:[...sources.values()].sort((a,b)=>preferredOutput(b,a)),allItems:[...items.values()],check};
   }
   const choiceFlights=new Map();
   function invalidateOutputChoices(appId){
@@ -301,7 +324,8 @@
     const current=canonicalOutput(item.appUrl);
     return choices.find(row=>row.url===current?.href)||(choices.length===1?choices[0]:null);
    }
-   if(['transport','day-progress','school-calendar','holidays','weather','menu','wisdom','documents'].includes(item.target))return rows.slice().sort(preferredOutput).at(-1)||null;
+   if(item.target==='weather')return rows.filter(row=>row.weatherVariant===weatherStyle(item)).sort(preferredOutput).at(-1)||null;
+   if(['transport','day-progress','school-calendar','holidays','menu','wisdom','documents'].includes(item.target))return rows.slice().sort(preferredOutput).at(-1)||null;
    if(item.target==='school-systems')return rows.filter(row=>row.schoolSettings?.provider===schoolSystem?.provider&&row.schoolSettings?.view===(schoolSettings(item).view||schoolSystem?.view)).sort(preferredOutput).at(-1)||null;
    const current=canonicalOutput(item.appUrl);
    if(current){const found=rows.find(row=>row.url===current.href);if(found)return found;}
@@ -320,7 +344,14 @@
    // Documents have no source selector. Their published payload contains a
    // prepared media list, so its sourceKey differs from the saved draft and
    // cannot be used to match Web/NSP and Kiosk publications.
-   if(['transport','day-progress','school-calendar','holidays','weather','menu','wisdom','documents'].includes(item.target)){
+   if(item.target==='gallery'&&!['album','website'].includes(item.gallerySourceType)){
+    return result.allItems.filter(row=>row.mode==='kiosk').sort(preferredOutput).at(-1)||null;
+   }
+   if(item.target==='weather'||item.target==='school-systems'){
+    const kiosk=result.allItems.filter(row=>row.mode==='kiosk'&&(item.target==='weather'?row.weatherVariant===weatherStyle(item):row.schoolSettings?.provider===schoolSystem?.provider&&row.schoolSettings?.view===(schoolSettings(item).view||schoolSystem?.view))).sort(preferredOutput).at(-1);
+    return kiosk||null;
+   }
+   if(['transport','day-progress','school-calendar','holidays','menu','wisdom','documents'].includes(item.target)){
     const kiosk=result.allItems.filter(row=>row.mode==='kiosk').sort(preferredOutput).at(-1);
     if(kiosk)return kiosk;
    }
@@ -339,17 +370,23 @@
     const galleries=await galleryOutputs(item.gallerySourceType==='website'?'website':'album',prepare);galleries.check();
     selected=pickPublished(item,galleries)||galleries.items[0]||null;
    }
-   if(prepare&&!selected&&!result.items.length&&root.EduvizeKioskAutoOutputs.savedApps.includes(item.target)){
+   if(prepare&&!selected&&item.target!=='day-progress'){
+    const sources=result.allItems.filter(row=>row.mode!=='kiosk');
+    const current=canonicalOutput(item.appUrl);
+    const source=current?sources.find(row=>row.url===current.href):sources.length===1?sources[0]:null;
+    if(source)selected={...source,...await root.EduvizeKioskAutoOutputs.ensure(item.target,source),mode:'kiosk'};
+   }
+   if(prepare&&!selected&&!result.items.length&&item.target!=='day-progress'&&root.EduvizeKioskAutoOutputs.savedApps.includes(item.target)){
     const prepared=await root.EduvizeKioskAutoOutputs.ensure(item.target);
     result=await outputChoices(item.target);result.check();
     selected=result.allItems.find(row=>row.id===prepared.id)||null;
-    if(!selected||selected.mode!=='kiosk'&&!(item.target==='day-progress'&&['nsp','web'].includes(selected.mode)))throw Error('Publikovaný výstup aplikace '+names[item.target]+' se nepodařilo ověřit.');
+    if(!selected||selected.mode!=='kiosk')throw Error('Publikovaný výstup aplikace '+names[item.target]+' se nepodařilo ověřit.');
    }
    // The saved Day clock binds its publication to the saved presentation.
    // A second Kiosk publication cannot be derived from an NSP/Web setting;
    // the parent Kiosk runtime supports those published child modes directly.
-   if(prepare&&selected&&selected.mode!=='kiosk'&&item.target!=='day-progress')selected={...selected,...await root.EduvizeKioskAutoOutputs.ensure(item.target,selected)};
-   if(!selected)throw Error(result.items.length?'Vyberte zdroj aplikace pro tlačítko '+(item.label||names[item.target])+'.':'Aplikace '+names[item.target]+' zatím nemá publikovaný výstup. Zveřejněte alespoň jeden odkaz v její administraci.');
+   if(prepare&&selected&&selected.mode!=='kiosk')selected={...selected,...await root.EduvizeKioskAutoOutputs.ensure(item.target,selected)};
+   if(!selected)throw Error(item.target==='day-progress'?'V aplikaci Průběh dne zveřejněte výstup typu Kiosek.':result.items.length?'Vyberte zdroj aplikace pro tlačítko '+(item.label||names[item.target])+'.':'Aplikace '+names[item.target]+' zatím nemá publikovaný výstup typu Kiosek. Zveřejněte ho v její administraci.');
    return selected;
   }
   function outputEditor(host,item,onChange){
@@ -368,7 +405,14 @@
     const link=document.createElement('a');link.href=settingsPaths[target]+'?edu-profile='+encodeURIComponent(root.EduvizeAdminAuth.status().profileId);link.textContent='Otevřít nastavení '+names[target];
     missing.replaceChildren(document.createTextNode('Publikovaný výstup typu Kiosek zatím chybí. '),link);
    }).catch(error=>{if(missing.isConnected)missing.textContent='Stav výstupu se nepodařilo ověřit: '+error.message;});
-   if(['news','weather'].includes(item.target))return;
+   if(item.target==='news')return;
+   if(item.target==='weather'){
+    const label=document.createElement('label'),select=document.createElement('select');
+    label.className='edu-admin__field';label.textContent='Typ počasí';
+    select.add(new Option('Běžné počasí','standard'));select.add(new Option('Meteostanice','station'));
+    select.value=weatherStyle(item);select.onchange=()=>{setWeatherStyle(item,select.value);onChange();};
+    label.append(select);host.append(label);return;
+   }
    if(item.target==='documents')return;
    if(item.target==='gallery'){
     const typeLabel=document.createElement('label'),type=document.createElement('select'),sourceLabel=document.createElement('label'),source=document.createElement('select'),note=document.createElement('p');

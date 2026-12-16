@@ -4,26 +4,84 @@
  history.replaceState(null,'',location.pathname+location.search);
  const capability=/^([\w-]{32})\.([\w-]{43})$/;
  let session,controller,state,stopped=true,busy=false,failures=0,lastMenu='',generation=0,stream=null,scanning=false,decoder,cameraGeneration=0,pending=null,errorMessage='',section='menu',menuPage=0,followSelection=false,pollTimer=null,polling=0;
- const PAGE_SIZE=6;
- function say(value,tone='info'){$('status').textContent=value;$('status').dataset.tone=tone;}
+ const PAGE_SIZE=10;
+ function say(value,tone='info'){
+  $('status').textContent=value;$('status').dataset.tone=tone;
+  const badge=$('connectionBadge');badge.dataset.tone=tone;
+  badge.textContent=stopped?(tone==='error'?'Nepřipojeno':'Připojuji…'):'Připojeno';
+ }
  function controls(){return (state?.items||[]).filter(item=>item.id.startsWith('control:'));}
  function available(id){return state?.items.find(item=>item.id===id);}
  function pageAction(direction){return controls().find(item=>direction>0?/^(Další(?:\s*→|\s+stránka)?|Následující stránka)$/i.test(item.label.trim()):/^(?:←\s*)?Předchozí(?:\s+stránka)?$/i.test(item.label.trim()));}
  function zoomAction(direction){const items=controls(),action=items.find(item=>direction>0?/^Zvětšit (?:dokument|obrázek)$/i.test(item.label):/^Zmenšit (?:dokument|obrázek)$/i.test(item.label));return action||(direction>0?items.find(item=>/^Zvětšit stránku \d+$/i.test(item.label)):null);}
- function commandButton(item){const button=document.createElement('button');button.type='button';button.className='edu-admin__button remote-menu__item'+(item.active?' remote-menu__item--active':' edu-admin__button--secondary');button.textContent=item.id==='menu-next'?'Další na kiosku':item.id==='menu-previous'?'Předchozí na kiosku':item.label;button.setAttribute('aria-pressed',String(!!item.active));button.dataset.command=item.id;button.disabled=busy||!!pending;button.onclick=()=>{if(!item.id.startsWith('control:')&&!item.id.startsWith('menu-'))followSelection={fromRef:state?.activeRefId,label:item.label};send(item.id);};return button;}
- function switchSection(next){if(next==='content'&&!state?.activeRefId&&!controls().length)return;section=next;render();}
+ function iconKey(label){
+  const text=String(label||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  if(/suplov|prehled|skolni system/.test(text))return 'school-systems';
+  if(/jideln|obed|menu/.test(text))return 'menu';
+  if(/aktualit|novink|zprav/.test(text))return 'news';
+  if(/pocasi|meteostanic/.test(text))return 'weather';
+  if(/fotogaleri|galeri|fotograf/.test(text))return 'gallery';
+  if(/dokument/.test(text))return 'documents';
+  if(/prubeh dne/.test(text))return 'day-progress';
+  if(/jizdni|doprava|odjezd/.test(text))return 'transport';
+  if(/kalendar|svat|jmenin/.test(text))return 'holidays';
+  if(/moudrost|citat/.test(text))return 'wisdom';
+  return 'kiosk';
+ }
+ function putIcon(host,label){
+  const icon=window.EduvizeAppIcons?.create(iconKey(label));
+  if(icon)host.replaceChildren(icon);else host.textContent='▣';
+ }
+ function commandButton(item,menu=false,primary=false,wide=false){
+  const button=document.createElement('button');button.type='button';
+  button.className='remote-menu__item'+(item.active?' remote-menu__item--active':'')+(menu&&primary?' remote-menu__item--primary':'')+(menu&&wide?' remote-menu__item--wide':'');
+  const label=item.id==='menu-next'?'Další na kiosku':item.id==='menu-previous'?'Předchozí na kiosku':item.label;
+  if(menu){const icon=document.createElement('span'),text=document.createElement('span');icon.className='remote-menu__icon';icon.setAttribute('aria-hidden','true');putIcon(icon,label);text.className='remote-menu__text';text.textContent=label;button.append(icon,text);}
+  else button.textContent=label;
+  button.title=label;button.setAttribute('aria-label',label);button.setAttribute('aria-pressed',String(!!item.active));button.dataset.command=item.id;
+  button.disabled=busy||!!pending;
+  button.onclick=()=>{if(!item.id.startsWith('control:')&&!item.id.startsWith('menu-'))followSelection={fromRef:state?.activeRefId,label:item.label};send(item.id);};
+  return button;
+ }
+ function switchSection(next){section=next;render();}
  function menuStep(direction){const count=Math.max(1,Math.ceil((state?.items||[]).filter(item=>item.id!=='home'&&item.id!=='back'&&!item.id.startsWith('control:')).length/PAGE_SIZE));menuPage=Math.max(0,Math.min(count-1,menuPage+direction));render();}
- function render(){if(!state)return;const menu=state.items.filter(item=>item.id!=='home'&&item.id!=='back'&&!item.id.startsWith('control:')),content=controls(),open=!!available('back'),title=state.title||'';const pages=Math.max(1,Math.ceil(menu.length/PAGE_SIZE));menuPage=Math.min(menuPage,pages-1);if(section==='content'&&!state.activeRefId&&!content.length)section='menu';$('nowCard').hidden=stopped;$('nowTitle').textContent=open?(title.includes(' · ')?title.split(' · ').slice(1).join(' · '):'Otevřená stránka'):'Úvodní nabídka';$('nowDetail').textContent=open?(state.detail||'Tato stránka je otevřená na kiosku.'):'Položku z nabídky otevřete klepnutím.';$('showCurrent').hidden=!state.activeRefId||section==='content';$('controllerNav').hidden=stopped;$('quickActions').hidden=stopped;$('quickActions').classList.toggle('remote-quick--single',!open);$('tabContent').disabled=!state.activeRefId&&!content.length;$('tabMenu').setAttribute('aria-current',section==='menu'?'page':'false');$('tabContent').setAttribute('aria-current',section==='content'?'page':'false');$('menuPage').hidden=stopped||section!=='menu';$('contentPage').hidden=stopped||section!=='content';$('homeAction').disabled=busy||!!pending||!available('home')||!open;$('backAction').hidden=!open;$('backAction').disabled=busy||!!pending||!open;$('menuCount').textContent=menu.length+' '+(menu.length===1?'položka':menu.length<5?'položky':'položek');$('menuHelp').textContent=menu.length?pages>1?'Vyberte položku. Další část nabídky otevřete šipkami nebo tahem do strany.':'Vyberte položku, kterou chcete otevřít na kiosku.':open?'Na této stránce není nabídka. Použijte Zpět nebo Domů.':'Na kiosku teď nejsou dostupné položky nabídky.';$('menu').replaceChildren(...menu.slice(menuPage*PAGE_SIZE,(menuPage+1)*PAGE_SIZE).map(commandButton));$('menuPager').hidden=pages<=1;$('menuPosition').textContent=(menuPage+1)+' / '+pages;$('menuPrev').disabled=menuPage===0;$('menuNext').disabled=menuPage>=pages-1;
-  const groups=[['Listování',content.filter(item=>/^(?:(?:←\s*)?Předchozí|Další|Následující|Zvětšit stránku \d+|Přehled stránek)/i.test(item.label))],['Měřítko',content.filter(item=>/^(?:Zvětšit|Zmenšit) (?:dokument|obrázek)$|^Celá stránka$|^Celý obrázek$|^Vyplnit šířku$/i.test(item.label))]];const used=new Set(groups.flatMap(group=>group[1].map(item=>item.id)));groups.push(['Další ovládání',content.filter(item=>!used.has(item.id))]);$('contentControls').replaceChildren();for(const [title,items] of groups){if(!items.length)continue;const group=document.createElement('section'),heading=document.createElement('h3'),buttons=document.createElement('div');group.className='remote-control-group';heading.textContent=title;buttons.className='remote-menu';buttons.append(...items.map(commandButton));group.append(heading,buttons);$('contentControls').append(group);}const canSwipe=!!pageAction(-1)||!!pageAction(1),canZoom=!!zoomAction(-1)||!!zoomAction(1),pad=$('gesturePad');pad.hidden=!canSwipe&&!canZoom;pad.querySelector('strong').textContent=canSwipe?'Tahem listujte':'Dvěma prsty měňte měřítko';pad.querySelector('small').textContent=canSwipe&&canZoom?'Tahem listujte, rozevřením nebo stažením dvou prstů změňte měřítko.':canSwipe?'Přejeďte doleva nebo doprava po této ploše.':'Rozevřete nebo stáhněte dva prsty na této ploše.';$('contentHelp').textContent=!content.length?state.detail?.startsWith('Načítám')?state.detail:'Tato stránka nemá další ovládací prvky.':canSwipe&&canZoom?'Tahem listujte, dvěma prsty měňte měřítko.':canSwipe?'Tahem doleva nebo doprava listujte.':canZoom?'Dvěma prsty měňte měřítko.':'Vyberte ovládací prvek níže.';}
+ function render(){
+  if(!state)return;
+  const menu=state.items.filter(item=>item.id!=='home'&&item.id!=='back'&&!item.id.startsWith('control:'));
+  const content=controls(),open=!!available('back'),title=state.title||'';
+  const pages=Math.max(1,Math.ceil(menu.length/PAGE_SIZE));menuPage=Math.min(menuPage,pages-1);
+  $('controllerLayout').hidden=stopped;$('nowCard').hidden=stopped;$('quickActions').hidden=stopped;
+  $('menuPage').hidden=stopped;$('contentPage').hidden=stopped;$('controllerNav').hidden=true;
+  $('quickActions').classList.toggle('remote-quick--single',!open);
+  $('homeAction').disabled=busy||!!pending||!available('home')||!open;
+  $('backAction').hidden=!open;$('backAction').disabled=busy||!!pending||!open;
+  const nowTitle=open?(title.includes(' · ')?title.split(' · ').slice(1).join(' · '):'Otevřená stránka'):'Úvodní nabídka';
+  $('nowTitle').textContent=nowTitle;$('nowDetail').textContent=open?(state.detail||'Tato stránka je otevřená na kiosku.'):'Položku z nabídky otevřete klepnutím.';
+  $('showCurrent').hidden=true;putIcon($('activeIcon'),nowTitle);putIcon($('placeholderIcon'),nowTitle);
+  $('menuCount').textContent=menu.length+' '+(menu.length===1?'položka':menu.length<5?'položky':'položek');
+  $('menuHelp').textContent=menu.length?pages>1?'Další část nabídky otevřete šipkami.':'Vyberte položku, kterou chcete otevřít na kiosku.':'Na kiosku teď nejsou dostupné položky nabídky.';
+  const shown=menu.slice(menuPage*PAGE_SIZE,(menuPage+1)*PAGE_SIZE),lastWide=shown.length>2&&(shown.length-2)%3===2;
+  $('menu').replaceChildren(...shown.map((item,index)=>commandButton(item,true,index<2,lastWide&&index>=shown.length-2)));
+  $('menuPager').hidden=pages<=1;$('menuPosition').textContent=(menuPage+1)+' / '+pages;
+  $('menuPrev').disabled=menuPage===0;$('menuNext').disabled=menuPage>=pages-1;
+  const groups=[['Listování',content.filter(item=>/^(?:(?:←\s*)?Předchozí|Další|Následující|Zvětšit stránku \d+|Přehled stránek)/i.test(item.label))],['Měřítko',content.filter(item=>/^(?:Zvětšit|Zmenšit) (?:dokument|obrázek)$|^Celá stránka$|^Celý obrázek$|^Vyplnit šířku$/i.test(item.label))]];
+  const used=new Set(groups.flatMap(group=>group[1].map(item=>item.id)));groups.push(['Další ovládání',content.filter(item=>!used.has(item.id))]);
+  $('contentControls').replaceChildren();for(const [headingText,items] of groups){if(!items.length)continue;const group=document.createElement('section'),heading=document.createElement('h3'),buttons=document.createElement('div');group.className='remote-control-group'+(items.every(item=>/^\d{1,2}\.[A-Z]$/.test(item.label.trim()))?' remote-control-group--classes':'');heading.textContent=headingText;buttons.className='remote-menu';buttons.append(...items.map(item=>commandButton(item)));group.append(heading,buttons);$('contentControls').append(group);}
+  const canSwipe=!!pageAction(-1)||!!pageAction(1),canZoom=!!zoomAction(-1)||!!zoomAction(1),pad=$('gesturePad');
+  pad.hidden=!canSwipe&&!canZoom;pad.querySelector('strong').textContent=canSwipe?'Tahem listujte':'Dvěma prsty měňte měřítko';
+  pad.querySelector('small').textContent=canSwipe&&canZoom?'Tahem listujte, rozevřením nebo stažením dvou prstů změňte měřítko.':canSwipe?'Přejeďte doleva nebo doprava po této ploše.':'Rozevřete nebo stáhněte dva prsty na této ploše.';
+  $('contentHelp').textContent=!content.length?state.detail?.startsWith('Načítám')?state.detail:'Tato stránka nemá další ovládací prvky.':canSwipe&&canZoom?'Tahem listujte, dvěma prsty měňte měřítko.':canSwipe?'Tahem doleva nebo doprava listujte.':canZoom?'Dvěma prsty měňte měřítko.':'Vyberte ovládací prvek níže.';
+  $('screenPlaceholder').hidden=content.length>0;
+ }
  function stopScan(){cameraGeneration++;scanning=false;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('camera').srcObject=null;$('scanner').hidden=true;}
- function end(message){generation++;clearTimeout(pollTimer);stopped=true;controller=null;busy=false;pending=null;errorMessage='';followSelection=false;stopScan();lastMenu='';$('menu').replaceChildren();$('contentControls').replaceChildren();$('nowCard').hidden=true;$('controllerNav').hidden=true;$('quickActions').hidden=true;$('menuPage').hidden=true;$('contentPage').hidden=true;$('leave').hidden=true;$('pairing').hidden=false;$('pairSubmit').disabled=false;$('hint').textContent='Spojení obnovíte pomocí aktuálního QR nebo párovacího kódu na kiosku.';say(message,'error');}
- function draw(value){const key=JSON.stringify(value);if(key===lastMenu)return;lastMenu=key;state=value;$('screenTitle').textContent=value.title||'Kiosek';$('hint').textContent='Telefon ovládá tuto obrazovku kiosku.';if(followSelection&&value.activeRefId&&(value.activeRefId!==followSelection.fromRef||(value.title||'').includes(followSelection.label))){followSelection=false;section='content';}render();}
+ function end(message){generation++;clearTimeout(pollTimer);stopped=true;controller=null;busy=false;pending=null;errorMessage='';followSelection=false;stopScan();lastMenu='';$('menu').replaceChildren();$('contentControls').replaceChildren();$('controllerLayout').hidden=true;document.body.classList.remove('is-connected');$('nowCard').hidden=true;$('controllerNav').hidden=true;$('quickActions').hidden=true;$('menuPage').hidden=true;$('contentPage').hidden=true;$('leave').hidden=true;$('pairing').hidden=false;$('pairSubmit').disabled=false;$('hint').textContent='Spojení obnovíte pomocí aktuálního QR nebo párovacího kódu na kiosku.';say(message,'error');}
+ function draw(value){const key=JSON.stringify(value);if(key===lastMenu)return;lastMenu=key;state=value;$('hint').textContent='Telefon ovládá tuto obrazovku kiosku.';if(followSelection&&value.activeRefId&&(value.activeRefId!==followSelection.fromRef||(value.title||'').includes(followSelection.label))){followSelection=false;section='content';}render();}
  async function connect(credentials,code){
   const run=++generation;stopped=true;busy=true;stopScan();$('pairSubmit').disabled=true;say('Připojuji k obrazovce…');
   try{
    const joined=code?await R.request('/join-code',null,{code}):await R.request('/sessions/'+credentials[1]+'/join',credentials[2],{});
    if(run!==generation)return;
-   session=code?joined.session:credentials[1];controller=joined.controller;stopped=false;busy=false;failures=0;lastMenu='';pending=null;errorMessage='';section='menu';menuPage=0;followSelection=false;draw(joined.snapshot);
+   session=code?joined.session:credentials[1];controller=joined.controller;stopped=false;document.body.classList.add('is-connected');busy=false;failures=0;lastMenu='';pending=null;errorMessage='';section='menu';menuPage=0;followSelection=false;draw(joined.snapshot);
    $('pairCode').value='';$('pairing').hidden=true;$('leave').hidden=false;say('Připojeno ke kiosku. Vyberte položku.','connected');poll(run);
   }catch(e){if(run===generation)end(e.message);}finally{if(run===generation){busy=false;$('pairSubmit').disabled=false;}}
  }

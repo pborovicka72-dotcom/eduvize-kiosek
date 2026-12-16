@@ -14,7 +14,7 @@ async function fixture(hash='',expire=false){
   if(path.endsWith('/state'))return {snapshot};
   return {};
  }}};
- const context={window,document:{getElementById:get,createElement:element},location:{hash,pathname:'/eduvize-kiosek/remote.html',search:'',origin:'https://test.skola.eduvize.cz'},history:{replaceState(){}},crypto:{randomUUID:()=> 'test-request-123456'},navigator:{},URL,setTimeout(fn){timers.push(fn);}};
+ const context={window,document:{body:element(),getElementById:get,createElement:element},location:{hash,pathname:'/eduvize-kiosek/remote.html',search:'',origin:'https://test.skola.eduvize.cz'},history:{replaceState(){}},crypto:{randomUUID:()=> 'test-request-123456'},navigator:{},URL,setTimeout(fn){timers.push(fn);},clearTimeout(){}};
  await vm.runInNewContext(source,context);await Promise.resolve();
  return {get,events,timers,requests};
 }

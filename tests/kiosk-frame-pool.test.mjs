@@ -45,6 +45,11 @@ assert.equal(base.style.opacity,'0','A non-menu page keeps the shared content sl
 assert.equal(children[0].style.width,'900px');
 pool.deactivate();
 assert.equal(base.style.opacity,'');
+pool.suspend();
+assert.equal(children.length,0,'An external school website must not compete with prepared app frames.');
+pool.warm([first],async()=>({url:new URL('https://test.skola.eduvize.cz/app/a')}),()=>true);
+await new Promise(resolve=>setTimeout(resolve,30));
+assert.equal(children.length,1,'Prepared frames resume after returning to the kiosk menu.');
 pool.reset('profile-b:revision-1');
 assert.equal(children.length,0);
 assert.equal(pool.activate('https://test.skola.eduvize.cz/app/a'),false);

@@ -139,7 +139,7 @@
       return;
     }
     const target = config.segments[segmentId - 1];
-    let index = at === null ? target.entries.length : at;
+    let index = at === null ? (data.kind === 'entry' ? target.entries.length : 0) : at;
     let entry;
     if (data.kind === 'catalog' || data.kind === 'group') {
       const item = itemForDrop(data, segmentId);
@@ -200,7 +200,9 @@
     return grip;
   }
   function renderLibrary() {
-    const host = $('library-apps'); host.replaceChildren();
+    const host = $('library-apps');
+    const expanded = new Set([...host.querySelectorAll('.player-source[open]')].map(card => card.dataset.sourceKey));
+    host.replaceChildren();
     const query = $('library-search').value.trim().toLocaleLowerCase('cs');
     $('library-hint').textContent = catalogState !== 'ready' ? catalogMessage : !groups.length ?
       'Pro tento profil nejsou dostupné veřejné odkazy NSP.' : pendingId ?
@@ -219,34 +221,46 @@
       for (const source of entries) {
         const data = { kind: 'group', key: source.key };
         const ready = config.segments.some(segment => canPlace(data, segment.id));
-        const card = document.createElement('div'); card.className = 'player-source';
-        card.draggable = ready; card.classList.toggle('is-incompatible', !ready);
+        const card = document.createElement('details'); card.className = 'player-source';
+        card.dataset.sourceKey = source.key; card.open = expanded.has(source.key);
+        card.classList.toggle('is-incompatible', !ready);
         card.classList.toggle('is-pending', pendingId === source.key);
-        card.ondragstart = event => dragStart(event, data);
+        const head = document.createElement('summary'); head.className = 'player-source-heading';
+        head.draggable = ready;
+        head.ondragstart = event => dragStart(event, data);
         card.ondragend = () => { dragging = null; card.classList.remove('is-dragging'); };
-        if (ready) card.append(touchGrip(data));
+        if (ready) head.append(touchGrip(data));
         const title = document.createElement('strong'); title.textContent = source.name;
-        card.append(title);
-        const select = button('Vybrat', () => { pendingId = source.key; render(); $('screen-map').scrollIntoView({ block: 'nearest' }); });
-        select.className = 'edu-admin__button edu-admin__button--secondary'; card.append(select);
-        body.append(card);
-        const links = document.createElement('details'); links.className = 'player-available-links';
-        const linkSummary = document.createElement('summary'); linkSummary.textContent = 'Dostupné odkazy (' + source.links.length + ')';
-        links.append(linkSummary);
+        const countLabel = document.createElement('small'); countLabel.textContent = 'Dostupné odkazy: ' + source.links.length;
+        const identity = document.createElement('span'); identity.className = 'player-source-identity'; identity.append(title, countLabel);
+        head.append(identity); card.append(head);
+        const links = document.createElement('div'); links.className = 'player-available-links';
         for (const item of source.links) {
-          const line = document.createElement('div');
-          const description = document.createElement('span');
+          const line = document.createElement('div'); line.className = 'player-available-link';
+          const description = document.createElement('div'); description.className = 'player-link-meta';
           const g = item.presentation.geometry;
-          description.textContent = (g.orientation === 'portrait' ? 'Na výšku' : 'Na šířku') + ' · styl ' + g.layoutId + ' · segment ' + g.segmentId;
+          const previewShape = document.createElement('span'); previewShape.className = 'player-link-shape';
+          miniShape(previewShape, g.orientation, g.layoutId);
+          previewShape.querySelectorAll('.player-segment-shape').forEach(shape => shape.classList.toggle('is-selected', Number(shape.textContent) === g.segmentId));
+          const badges = document.createElement('span'); badges.className = 'player-link-badges';
+          for (const value of [g.orientation === 'portrait' ? 'Na výšku' : 'Na šířku', 'Styl ' + g.layoutId,
+            'Segment ' + g.segmentId, item.presentation.interaction === 'interactive' ? 'Interaktivní' : 'Pouze zobrazování']) {
+            const badge = document.createElement('span'); badge.textContent = value; badges.append(badge);
+          }
+          description.append(previewShape, badges);
           const link = document.createElement('a'); link.href = '/o/' + item.id;
-          link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Otevřít odkaz ↗';
+          link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Otevřít ↗';
           line.append(description, link); links.append(line);
         }
-        body.append(links);
+        const actions = document.createElement('div'); actions.className = 'player-source-actions';
+        const select = button('Vybrat pro segment', () => { pendingId = source.key; render(); $('screen-map').scrollIntoView({ block: 'nearest' }); });
+        select.className = 'edu-admin__button edu-admin__button--secondary'; select.disabled = !ready;
+        actions.append(select);
+        const create = document.createElement('a'); create.className = 'player-create-output';
+        create.href = APP_SETTINGS[appId]; create.target = '_blank'; create.rel = 'noopener noreferrer';
+        create.textContent = 'Vytvořit další výstup ↗'; actions.append(create);
+        card.append(links, actions); body.append(card);
       }
-      const create = document.createElement('a'); create.className = 'player-create-output';
-      create.href = APP_SETTINGS[appId]; create.target = '_blank'; create.rel = 'noopener noreferrer';
-      create.textContent = 'Vytvořit další výstup ↗'; body.append(create);
       group.append(body); host.append(group);
     }
   }
@@ -303,9 +317,8 @@
         dragTarget(row, rect.id, index);
         row.append(touchGrip({ kind: 'entry', segmentId: rect.id, index }));
         const label = document.createElement('strong'); label.className = 'player-lane-select';
-        label.textContent = (index + 1) + '. ' + (item?.label || 'Nedostupný výstup');
+        label.textContent = (index + 1) + '. ' + (item?.label || item?.sourceName || model.APPS[entry.appId] || 'Nedostupný výstup');
         const duration = document.createElement('label'); duration.className = 'player-lane-duration';
-        duration.textContent = 'Doba (s)';
         const seconds = document.createElement('input'); seconds.type = 'number'; seconds.min = '5'; seconds.max = '3600';
         seconds.step = '1'; seconds.value = String(entry.seconds); seconds.setAttribute('aria-label', 'Doba zobrazení výstupu ' + (index + 1) + ' v segmentu ' + rect.id + ' v sekundách');
         seconds.onchange = () => {
@@ -315,9 +328,13 @@
           }
           entry.seconds = value; preview(); note('Doba zobrazení byla změněna.');
         };
-        duration.append(seconds);
-        const remove = button('Odebrat', () => { segment.entries.splice(index, 1); render(); });
-        remove.className = 'edu-admin__button edu-admin__button--secondary';
+        const unit = document.createElement('span'); unit.textContent = 's'; unit.setAttribute('aria-hidden', 'true');
+        duration.append(seconds, unit);
+        const remove = button('', () => { segment.entries.splice(index, 1); render(); });
+        remove.className = 'edu-admin__button edu-admin__button--secondary player-lane-remove';
+        remove.setAttribute('aria-label', 'Odebrat výstup ' + (index + 1) + ' ze segmentu ' + rect.id);
+        remove.title = 'Odebrat výstup';
+        remove.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg>';
         row.append(label, duration, remove); lane.append(row);
       });
       dragTarget(lane, rect.id); lanes.append(lane);
@@ -367,7 +384,7 @@
   }
   async function loadCatalog(epoch) {
     catalogState = 'loading'; catalogMessage = 'Načítám publikované výstupy školy…'; renderLibrary();
-    note('Načítám publikované výstupy školy…');
+    if (!initialized) note('Načítám publikované výstupy školy…');
     const results = await Promise.allSettled(Object.keys(model.APPS).map(appId => listApp(appId)));
     if (epoch !== loadEpoch) return;
     const failed = results.filter(result => result.status === 'rejected' && result.reason?.status !== 422);
@@ -383,9 +400,9 @@
       if (latest) entry.outputId = latest.id;
     }
     catalogState = 'ready'; catalogMessage = ''; render();
-    note(failed.length ? 'Některé výstupy se nepodařilo načíst. Obnovte stránku před publikováním.' :
-      groups.length ? 'Přetáhněte publikované výstupy do segmentů obrazovky.' :
-        'V tomto profilu zatím nejsou dostupné veřejné odkazy NSP. Nejprve je vytvořte v nastavení aplikací.');
+    if (failed.length) note('Některé výstupy se nepodařilo načíst. Obnovte stránku před publikováním.', true);
+    else if (!initialized) note(groups.length ? 'Katalog publikovaných výstupů je připraven.' :
+      'V tomto profilu zatím nejsou dostupné veřejné odkazy NSP. Nejprve je vytvořte v nastavení aplikací.');
   }
   async function publish() {
     if (busy) return;

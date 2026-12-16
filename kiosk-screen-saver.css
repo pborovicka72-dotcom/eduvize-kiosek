@@ -1,5 +1,7 @@
 #kioskScreenSaver{position:fixed;inset:0;z-index:9999;overflow:hidden;background:#071728;color:#fff;touch-action:manipulation}
 #kioskScreenSaver[hidden]{display:none}
+#kioskScreenSaver.is-preparing{opacity:0;pointer-events:none}
+#kioskScreenSaver>video::-webkit-media-controls,#kioskScreenSaver>video::-webkit-media-controls-overlay-play-button{display:none!important}
 #kioskScreenSaver>img,#kioskScreenSaver>video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #kioskScreenSaver>img[hidden],#kioskScreenSaver>video[hidden]{display:none}
 #kioskScreenSaver .kiosk-screen-saver__controls{position:absolute;z-index:2;left:50%;bottom:clamp(44px,7vh,120px);transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:clamp(12px,2vh,28px);width:min(90%,560px);pointer-events:none}

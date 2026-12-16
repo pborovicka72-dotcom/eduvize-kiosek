@@ -3,11 +3,11 @@
  function mount(initial,getLast,markActivity){
   const layer=document.createElement('div'),image=document.createElement('img'),video=document.createElement('video'),controls=document.createElement('div'),qr=document.createElement('img'),prompt=document.createElement('p');
   layer.id='kioskScreenSaver';layer.hidden=true;layer.setAttribute('role','presentation');
-  image.alt='';image.hidden=true;video.hidden=true;video.muted=true;video.loop=true;video.playsInline=true;video.preload='none';
+  image.alt='';image.hidden=true;video.hidden=true;video.muted=true;video.loop=true;video.playsInline=true;video.preload='none';video.controls=false;
   controls.className='kiosk-screen-saver__controls';qr.className='kiosk-screen-saver__qr';qr.alt='QR kód pro ovládání kiosku telefonem';qr.hidden=true;
   prompt.className='kiosk-screen-saver__prompt';prompt.hidden=true;
   controls.append(qr,prompt);layer.append(image,video,controls);document.body.append(layer);
-  let config=null,connected=false,failed=false,stopped=false,mediaUrl='';
+  let config=null,connected=false,failed=false,stopped=false,mediaUrl='',preparing=false;
   const mediaPath=/^\/api\/public\/v1\/outputs\/[a-f0-9]{32}\/media\/[a-f0-9]{32}$/;
   function validUrl(value){if(typeof value!=='string')return null;try{const url=new URL(value,location.origin);return url.origin===location.origin&&mediaPath.test(url.pathname)?url.href:null;}catch{return null;}}
   const valid=value=>{
@@ -16,7 +16,7 @@
    if(saver.urls&&typeof saver.urls==='object'&&Object.keys(saver.urls).length===2){const landscape=validUrl(saver.urls.landscape),portrait=validUrl(saver.urls.portrait);return landscape&&portrait?{...saver,urls:{landscape,portrait}}:null;}
    const url=validUrl(saver.url);return url?{...saver,url}:null;
   };
-  function hide(){if(layer.hidden)return;layer.hidden=true;video.pause();qr.hidden=true;}
+  function hide(){preparing=false;layer.classList.remove('is-preparing');if(layer.hidden)return;layer.hidden=true;video.pause();qr.hidden=true;}
   function activity(){hide();}
   layer.addEventListener('pointerdown',event=>{event.preventDefault();event.stopPropagation();markActivity();},true);
   layer.addEventListener('touchstart',event=>{event.preventDefault();event.stopPropagation();markActivity();},{capture:true,passive:false});
@@ -36,12 +36,12 @@
    if(config.mode==='image'&&image.src!==url)image.src=url;
    if(config.mode==='video'){
     if(mediaUrl!==url){video.src=url;mediaUrl=url;}
-    void video.play().catch(()=>{failed=true;hide();});
+    void video.play().then(()=>{if(preparing&&!layer.hidden&&mediaUrl===url){preparing=false;layer.classList.remove('is-preparing');}}).catch(()=>{failed=true;hide();});
    }
   }
   function show(){
    if(!config||failed||connected||stopped||!layer.hidden)return;
-   layer.hidden=false;
+   preparing=config.mode==='video';layer.classList.toggle('is-preparing',preparing);layer.hidden=false;
    prompt.textContent=config.prompt||'';prompt.hidden=!prompt.textContent;
    image.hidden=config.mode!=='image';video.hidden=config.mode!=='video';
    syncQR();

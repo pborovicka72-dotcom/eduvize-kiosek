@@ -19,7 +19,7 @@
   function draftPlaceholder(item){return ['app','document','image','url'].includes(item?.type)&&String(item.label||'').trim()==='Nové tlačítko'&&['','https://'].includes(String(item.target||'').trim());}
   function selectApp(item,app){if(!urls[app])return;item.type='app';item.target=app;item.label=names[app];delete item.appUrl;delete item.schoolView;delete item.gallerySourceType;}
 
-  const schoolViews=Object.freeze({overview:'Školní přehled',teacher_overview:'Přehled učitelů',timetable:'Rozvrhy tříd · aktuální',permanent:'Rozvrhy tříd · stálé',teacher_timetable:'Rozvrhy učitelů · aktuální',teacher_permanent:'Rozvrhy učitelů · stálé',changes:'Suplování',staffchanges:'Náhrady učitelů',guards:'Změny dozorů',events:'Události',notices:'Oznámení',substitution_overview:'Přehled suplování'});
+  const schoolViews=Object.freeze({overview:'Školní přehled · žáci',teacher_overview:'Školní přehled · učitelé',timetable:'Rozvrhy tříd · aktuální',permanent:'Rozvrhy tříd · stálé',teacher_timetable:'Rozvrhy učitelů · aktuální',teacher_permanent:'Rozvrhy učitelů · stálé',changes:'Suplování',staffchanges:'Náhrady učitelů',guards:'Změny dozorů',events:'Veřejné akce',notices:'Oznámení',substitution_overview:'Přehled suplování'});
   const schoolProviders=Object.freeze({bakalari:'Bakaláři',edupage:'EduPage',edookit:'Edookit',skolaonline:'Škola OnLine'});
   const schoolCapabilities=new Set(['timetable','permanent','changes','staffchanges','guards','events','notices']);
   function availableSchoolViews(provider,capabilities){
@@ -282,12 +282,19 @@
    return {items:[...sources.values()],allItems:[...items.values()],check};
   }
   const choiceFlights=new Map();
-  function outputChoices(appId){
-   const profileId=root.EduvizeAdminAuth?.status?.().profileId||'';
-   const key=appId+':'+profileId,existing=choiceFlights.get(key);
-   if(existing)return existing;
-   const flight=outputChoicesUncached(appId);choiceFlights.set(key,flight);
-   flight.finally(()=>{if(choiceFlights.get(key)===flight)choiceFlights.delete(key);}).catch(()=>{});
+  function invalidateOutputChoices(appId){
+   for(const key of choiceFlights.keys())if(!appId||key.endsWith(':'+appId))choiceFlights.delete(key);
+  }
+  root.addEventListener?.('eduvize-admin-auth-change',()=>invalidateOutputChoices());
+  root.document?.addEventListener?.('visibilitychange',()=>{if(!root.document.hidden)invalidateOutputChoices();});
+  function outputChoices(appId,{fresh=false}={}){
+   const state=root.EduvizeAdminAuth?.status?.()||{};
+   const key=[state.schoolId||'',state.profileId||'',appId].join(':');
+   const existing=choiceFlights.get(key);
+   if(!fresh&&existing&&existing.expiresAt>Date.now())return existing.promise;
+   const flight=outputChoicesUncached(appId);
+   const entry={promise:flight,expiresAt:Infinity};choiceFlights.set(key,entry);
+   flight.then(()=>{if(choiceFlights.get(key)===entry)entry.expiresAt=Date.now()+60000;},()=>{if(choiceFlights.get(key)===entry)choiceFlights.delete(key);});
    return flight;
   }
   async function galleryOutputs(kind='album',prepare=false){
@@ -356,7 +363,7 @@
   }
   async function resolveOutput(item,{prepare=true}={}){
    if(item.type!=='app'||!Object.hasOwn(names,item.target))throw Error('Vyberte aplikaci Eduvize.');
-   const [initial,schoolSystem]=await Promise.all([outputChoices(item.target),item.target==='school-systems'?currentSchoolSystem():Promise.resolve(null)]);let result=initial;result.check();
+   const [initial,schoolSystem]=await Promise.all([outputChoices(item.target,{fresh:prepare}),item.target==='school-systems'?currentSchoolSystem():Promise.resolve(null)]);let result=initial;result.check();
    let selected=pickPublished(item,result,schoolSystem);
    if(!selected&&item.target==='gallery'){
     const galleries=await galleryOutputs(item.gallerySourceType==='website'?'website':'album',prepare);galleries.check();
@@ -377,7 +384,7 @@
   }
   function outputEditor(host,item,onChange){
    if(item.type!=='app'||!Object.hasOwn(names,item.target))return;
-   const missing=document.createElement('p');missing.className='edu-admin__hint kiosk-app-source-note';missing.setAttribute('role','status');missing.textContent='Ověřuji poslední publikovaný výstup typu Kiosek…';host.append(missing);
+   const missing=document.createElement('p');missing.className='edu-admin__hint kiosk-app-source-note';missing.setAttribute('role','status');missing.textContent='Použije se poslední publikovaný výstup typu Kiosek.';host.append(missing);
    const target=item.target;
    void outputChoices(target).then(async result=>{
     result.check();if(!missing.isConnected||item.target!==target)return;
@@ -420,7 +427,7 @@
    }
    if(item.target==='school-systems')schoolEditor(host,item,onChange);
   }
-  root.EduvizeKioskApps = Object.freeze({urls, names, schoolViews, schoolProviders, schoolSettings, setSchoolSetting, schoolEditor, outputEditor, outputChoices, galleryOutputs, resolveOutput, resolvePreviewUrl, canonicalOutput, selectApp, buttonKey, draftPlaceholder, weatherText, setWeatherText, identify, normalize, weatherStyle, setWeatherStyle, resolve:resolveForOutput, resolveForOpen, isImageViewer, imageSource, refreshUrl, version});
+  root.EduvizeKioskApps = Object.freeze({urls, names, schoolViews, schoolProviders, schoolSettings, setSchoolSetting, schoolEditor, outputEditor, outputChoices, invalidateOutputChoices, galleryOutputs, resolveOutput, resolvePreviewUrl, canonicalOutput, selectApp, buttonKey, draftPlaceholder, weatherText, setWeatherText, identify, normalize, weatherStyle, setWeatherStyle, resolve:resolveForOutput, resolveForOpen, isImageViewer, imageSource, refreshUrl, version});
 })(window);
 
 
@@ -557,6 +564,7 @@
     record=await client.publishOutput(record.id,{expectedRevision:record.revision},client.newOperation());check();
    }
    if(record.state!=='published')throw Error('Publikaci aplikace pro Kiosek se nepodařilo potvrdit.');
+   root.EduvizeKioskApps?.invalidateOutputChoices(appId);
    return {id:record.id,url:root.location.origin+'/o/'+record.id};
   });
  }

@@ -282,15 +282,20 @@
           previewShape.setAttribute('role', 'img');
           previewShape.setAttribute('aria-label', (g.orientation === 'portrait' ? 'Na výšku' : 'Na šířku') +
             ', styl ' + g.layoutId + ', segment ' + g.segmentId);
-          const interactionIcon = document.createElement('span'); interactionIcon.className = 'player-link-interaction';
-          interactionIcon.dataset.interaction = interaction ? 'interactive' : 'display';
-          interactionIcon.title = interactionLabel; interactionIcon.setAttribute('aria-label', interactionLabel);
-          interactionIcon.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="' +
-            (interaction ? 'M9 12V5a2 2 0 0 1 4 0v5l2-1 5 3v5l-3 4h-6l-6-7a2 2 0 0 1 3-2l1 1M3 5H1M5 2V0M2 9l-2 1' :
-              'M3 4h18v13H3zM8 21h8M12 17v4') + '"/></svg>';
-          preview.append(previewShape, interactionIcon);
+          const outputIcon = document.createElement('span'); outputIcon.className = 'player-link-output-type';
+          outputIcon.title = 'Newline Signage Pro'; outputIcon.setAttribute('aria-label', 'Newline Signage Pro');
+          outputIcon.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v13H3zM8 21h8M12 17v4"/></svg>';
+          preview.append(previewShape, outputIcon);
+          if (interaction) {
+            const interactionIcon = document.createElement('span'); interactionIcon.className = 'player-link-interaction';
+            interactionIcon.title = interactionLabel; interactionIcon.setAttribute('aria-label', interactionLabel);
+            interactionIcon.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12V5a2 2 0 0 1 4 0v5l2-1 5 3v5l-3 4h-6l-6-7a2 2 0 0 1 3-2l1 1M3 5H1M5 2V0M2 9l-2 1"/></svg>';
+            preview.append(interactionIcon);
+          }
           const caption = document.createElement('span'); caption.className = 'player-link-caption';
-          const heading = document.createElement('strong'); heading.textContent = item.label || item.sourceName || source.name;
+          const heading = document.createElement('strong');
+          const linkName = item.label || item.sourceName || source.name;
+          heading.textContent = linkName.startsWith('Newline Signage Pro - ') ? linkName : 'Newline Signage Pro - ' + linkName;
           const size = model.layout(g.orientation, Number(g.layoutId))[Number(g.segmentId) - 1];
           const facts = document.createElement('small'); facts.textContent =
             (g.orientation === 'portrait' ? 'Na výšku' : 'Na šířku') + ' · Styl ' + g.layoutId +

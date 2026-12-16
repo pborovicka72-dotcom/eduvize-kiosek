@@ -17,6 +17,10 @@
   revision=nextRevision;queue=[];active=null;
   for(const entry of entries.values())remove(entry);
  }
+ function suspend(){
+  queue=[];
+  for(const entry of [...entries.values()])remove(entry);
+ }
  function deactivate(){hide(active);active=null;base().classList.remove('hidden');base().style.opacity='';base().style.pointerEvents='';}
  function current(){return active?.frame||base();}
  function readyUrl(item){
@@ -86,5 +90,5 @@
   }
   pump();
  }
- root.EduvizeKioskFramePool=Object.freeze({active:current,activate,deactivate,reset,warm,readyUrl,isReady});
+ root.EduvizeKioskFramePool=Object.freeze({active:current,activate,deactivate,reset,suspend,warm,readyUrl,isReady});
 })(window);

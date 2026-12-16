@@ -1,6 +1,6 @@
 /* One native Kiosk mount using the existing shared D9 and SavedReader. */
 (function(root){'use strict';let mounted=null;
-function presentation(c){const mode=['web','kiosk'].includes(c.outputType)?c.outputType:'nsp';if(mode==='web')return {mode,geometry:null,interaction:'interactive',kioskLayout:null};if(mode==='nsp')return {mode,geometry:{registryId:'nsp-4k',registryVersion:1,orientation:c.layoutOrientation,layoutId:c.layoutStyle,segmentId:c.layoutBlock},interaction:'interactive',kioskLayout:null};return {mode,geometry:{registryId:'kiosk-viewport',registryVersion:1,orientation:c.outputHeight>c.outputWidth?'portrait':'landscape',width:c.outputWidth,height:c.outputHeight},interaction:'interactive',kioskLayout:c.menuLayout===false?'tiles':'menu'};}
+function presentation(c){const mode=c.outputType==='kiosk'?'kiosk':'nsp';if(mode==='nsp')return {mode,geometry:{registryId:'nsp-4k',registryVersion:1,orientation:c.layoutOrientation,layoutId:c.layoutStyle,segmentId:c.layoutBlock},interaction:'interactive',kioskLayout:null};return {mode,geometry:{registryId:'kiosk-viewport',registryVersion:1,orientation:c.outputHeight>c.outputWidth?'portrait':'landscape',width:c.outputWidth,height:c.outputHeight},interaction:'interactive',kioskLayout:c.menuLayout===false?'tiles':'menu'};}
 async function mount(options){
  if(mounted)return mounted;
  const auth=root.EduvizeAdminAuth;await auth.ready;if(root.EduvizeAdminAuth!==auth)throw Error('Přihlašovací relace se změnila.');

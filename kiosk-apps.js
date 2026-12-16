@@ -20,7 +20,8 @@
   function draftPlaceholder(item){return ['app','document','image','url'].includes(item?.type)&&String(item.label||'').trim()==='Nové tlačítko'&&['','https://'].includes(String(item.target||'').trim());}
   function selectApp(item,app){if(!urls[app])return;item.type='app';item.target=app;item.label=names[app];delete item.appUrl;delete item.schoolView;delete item.gallerySourceType;}
 
-  const schoolViews=Object.freeze({overview:'Školní přehled · žáci',teacher_overview:'Školní přehled · učitelé',timetable:'Rozvrhy tříd · aktuální',permanent:'Rozvrhy tříd · stálé',teacher_timetable:'Rozvrhy učitelů · aktuální',teacher_permanent:'Rozvrhy učitelů · stálé',changes:'Suplování',staffchanges:'Náhrady učitelů',guards:'Změny dozorů',events:'Veřejné akce',notices:'Oznámení',substitution_overview:'Přehled suplování'});
+  // Keep the choices aligned with Školní informační systémy/model.js.
+  const schoolViews=Object.freeze({overview:'Školní přehled · žáci',teacher_overview:'Školní přehled · učitelé',timetable:'Rozvrhy tříd · aktuální',permanent:'Rozvrhy tříd · stálé',teacher_timetable:'Rozvrhy učitelů · aktuální',teacher_permanent:'Rozvrhy učitelů · stálé',changes:'Suplování',staffchanges:'Náhrady učitelů',guards:'Změny dozorů',events:'Veřejné akce',notices:'Oznámení'});
   const schoolProviders=Object.freeze({bakalari:'Bakaláři',edupage:'EduPage',edookit:'Edookit',skolaonline:'Škola OnLine'});
   function schoolSettings(item){
     let legacy='';
@@ -35,16 +36,16 @@
     const settings=schoolSettings(item);
     const label=document.createElement('label');label.className='edu-admin__field';label.textContent='Typ výstupu';
     const select=document.createElement('select');
-    select.disabled=true;select.add(new Option('Zjišťuji zveřejněné přehledy…',''));
+    select.disabled=true;select.add(new Option('Zjišťuji dostupné přehledy…',''));
     select.onchange=()=>{if(select.value)setSchoolSetting(item,'view',select.value);else{delete item.schoolView;delete item.appUrl;}onChange();};
     label.append(select);host.append(label);
-    void Promise.all([currentSchoolSystem(),outputChoices('school-systems')]).then(([school,result])=>{
-      result.check();if(!label.isConnected||item.target!=='school-systems')return;
-      const available=new Set(result.allItems.filter(row=>row.schoolSettings?.provider===school.provider).map(row=>row.schoolSettings.view));
+    void currentSchoolSystem().then(async school=>{
+      if(!label.isConnected||item.target!=='school-systems')return;
+      const available=new Set(Object.keys(schoolViews).filter(view=>!(view.startsWith('teacher_')&&school.provider==='skolaonline')));
       select.replaceChildren(new Option('Podle nastavení Školních informačních systémů',''));
       for(const [view,title] of Object.entries(schoolViews))if(available.has(view))select.add(new Option(title,view));
-      select.value=available.has(settings.view)?settings.view:'';select.disabled=false;
-      if(settings.view&&!available.has(settings.view)){delete item.schoolView;delete item.appUrl;onChange();}
+      if(settings.view&&!available.has(settings.view))select.add(new Option(schoolViews[settings.view]+' · uložená volba',settings.view));
+      select.value=settings.view||'';select.disabled=false;
     }).catch(error=>{if(label.isConnected){select.replaceChildren(new Option('Přehledy nejsou dostupné',''));select.title=error.message;}});
   }
 

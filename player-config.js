@@ -10,7 +10,7 @@
   const $ = id => document.getElementById(id);
   const ID = /^[a-f0-9]{32}$/;
   let config = model.empty(), catalog = [], profileId = '', schoolId = '', outputId = '', busy = false, loadEpoch = 0;
-  let selectedItem = null, pendingId = '', dragging = null, baseline = JSON.stringify(config), lastPreview = '';
+  let selectedItem = null, dragging = null, baseline = JSON.stringify(config), lastPreview = '';
   let initializing = false, initialized = false;
   let catalogState = 'loading', catalogMessage = 'Načítám publikované výstupy…';
   let groups = [];
@@ -35,11 +35,39 @@
   }
   function compatible(item, segmentId, state = config) {
     const p = item.presentation, g = p?.geometry;
-    return p?.mode === 'web' || (p?.mode === 'nsp' && g?.registryId === 'nsp-4k' &&
-      g.orientation === state.orientation && g.layoutId === state.layoutId && g.segmentId === segmentId);
+    const rect = model.layout(state.orientation, state.layoutId)[segmentId - 1];
+    return p?.mode === 'nsp' && g?.registryId === 'nsp-4k' &&
+      g.orientation === state.orientation && g.layoutId === state.layoutId && g.segmentId === segmentId &&
+      model.appSegmentAllowed(item, rect, state.orientation, state.layoutId);
   }
   function candidates(appId, segmentId) { return groups.filter(group => group.appId === appId)
     .flatMap(group => group.links).filter(item => compatible(item, segmentId)); }
+  function sourceAllowed(source, segmentId) {
+    const rect = model.layout(config.orientation, config.layoutId)[segmentId - 1];
+    return Boolean(rect && source?.members.some(item => model.appSegmentAllowed(item, rect, config.orientation, config.layoutId)));
+  }
+  function settingsUrl(appId, segmentId) {
+    const url = new URL(APP_SETTINGS[appId], location.origin);
+    if (segmentId) {
+      url.searchParams.set('segment_orientation', config.orientation);
+      url.searchParams.set('segment_style', String(config.layoutId));
+      url.searchParams.set('segment_block', String(segmentId));
+    }
+    return url.pathname + url.search;
+  }
+  function settingsLink(appId, segmentId, label) {
+    const link = document.createElement('a');
+    link.href = settingsUrl(appId, segmentId);
+    link.textContent = label;
+    // The administration normalizes target=_blank to _self. Navigate the full
+    // document so the destination app also replaces the Player header and icon.
+    link.addEventListener('click', event => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      location.assign(link.href);
+    });
+    return link;
+  }
   function preview(force = false) {
     const frame = $('preview');
     if (!frame.contentWindow) return;
@@ -74,7 +102,7 @@
       if (target.id !== segment.id) moves.push('Segment ' + segment.id + ' → ' + target.id);
     }
     if (moves.length && !confirm('Nová šablona přesune obsah mezi segmenty (' + [...new Set(moves)].join(', ') + '). Pokračovat?')) return;
-    config = next; selectedItem = null; pendingId = ''; render();
+    config = next; selectedItem = null; render();
     note(moves.length ? 'Šablona byla změněna a obsah převeden do vhodných segmentů.' :
       'Šablona byla změněna. Obsah ve stejných segmentech zůstal zachován.');
   }
@@ -124,15 +152,22 @@
     return Boolean(item && compatible(item, segmentId) &&
       (target.entries.length < 20 || data.kind === 'entry' && data.segmentId === segmentId));
   }
+  function canTarget(data, segmentId) {
+    const target = config.segments[segmentId - 1];
+    if (!target || target.entries.length >= 20 && !(data.kind === 'entry' && data.segmentId === segmentId)) return false;
+    if (data.kind !== 'group') return canPlace(data, segmentId);
+    return sourceAllowed(groups.find(group => group.key === data.key), segmentId);
+  }
   function place(data, segmentId, at = null) {
     if (!canPlace(data, segmentId)) {
       const source = groups.find(value => value.key === data?.key);
-      const message = source ? 'Pro „' + source.name + '“ není v segmentu ' + segmentId + ' veřejný odkaz. Vytvořte a publikujte odpovídající výstup v nastavení aplikace.' :
-        'Výstup není pro tento segment dostupný nebo je segment plný.';
+      const message = source && sourceAllowed(source, segmentId) ?
+        'Aplikace tento segment podporuje, ale pro „' + source.name + '“ ještě chybí publikovaný odkaz. Vytvořte jej v nastavení aplikace.' :
+        source ? 'Tento segment není pro aplikaci „' + source.name + '“ dostupný.' :
+          'Výstup není pro tento segment dostupný nebo je segment plný.';
       const hint = $('canvas-hint'); hint.textContent = message;
       if (source) {
-        const open = document.createElement('a'); open.href = APP_SETTINGS[source.appId];
-        open.target = '_blank'; open.rel = 'noopener noreferrer'; open.textContent = ' Otevřít nastavení ↗';
+        const open = settingsLink(source.appId, segmentId, ' Otevřít nastavení →');
         hint.append(open);
       }
       note(message, true);
@@ -150,7 +185,7 @@
       if (source === target && data.index < index) index--;
     } else return;
     target.entries.splice(index, 0, entry);
-    selectedItem = { segmentId, index }; pendingId = ''; dragging = null;
+    selectedItem = { segmentId, index }; dragging = null;
     render(); note('Výstup je v segmentu ' + segmentId + '. Nastavte dobu zobrazení.');
   }
   function dragStart(event, data) {
@@ -161,7 +196,8 @@
   function dragTarget(node, segmentId, index = null) {
     node.ondragover = event => {
       if (!dragging) return;
-      event.preventDefault(); event.stopPropagation(); node.classList.add('is-over');
+      event.preventDefault(); event.stopPropagation();
+      node.classList.toggle('is-over', canTarget(dragging, segmentId));
     };
     node.ondragleave = () => node.classList.remove('is-over');
     node.ondrop = event => {
@@ -185,7 +221,7 @@
       start.active = true;
       document.querySelectorAll('.player-canvas-segment.is-over,.player-segment-lane.is-over').forEach(node => node.classList.remove('is-over'));
       const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-drop-segment]');
-      if (target && canPlace(data, Number(target.dataset.dropSegment))) target.classList.add('is-over');
+      if (target && canTarget(data, Number(target.dataset.dropSegment))) target.classList.add('is-over');
       event.preventDefault();
     };
     grip.onpointerup = event => {
@@ -205,9 +241,8 @@
     host.replaceChildren();
     const query = $('library-search').value.trim().toLocaleLowerCase('cs');
     $('library-hint').textContent = catalogState !== 'ready' ? catalogMessage : !groups.length ?
-      'Pro tento profil nejsou dostupné veřejné odkazy NSP.' : pendingId ?
-      'Karta je vybraná. Klikněte na segment vpravo nebo použijte tlačítko Vložit sem.' :
-      'Přetáhněte kartu na segment vpravo. Odkaz se vybere podle segmentu.';
+      'Pro tento profil nejsou dostupné veřejné odkazy NSP.' :
+      'Přetáhněte kartu na segment vpravo. Pokud pro něj chybí publikovaný odkaz, otevřete nastavení aplikace.';
     for (const [appId, appName] of Object.entries(model.APPS)) {
       const entries = groups.filter(group => group.appId === appId &&
         (!query || (group.name + ' ' + appName).toLocaleLowerCase('cs').includes(query)));
@@ -220,11 +255,10 @@
       const body = document.createElement('div'); body.className = 'player-app-body';
       for (const source of entries) {
         const data = { kind: 'group', key: source.key };
-        const ready = config.segments.some(segment => canPlace(data, segment.id));
+        const ready = config.segments.some(segment => sourceAllowed(source, segment.id));
         const card = document.createElement('details'); card.className = 'player-source';
         card.dataset.sourceKey = source.key; card.open = expanded.has(source.key);
         card.classList.toggle('is-incompatible', !ready);
-        card.classList.toggle('is-pending', pendingId === source.key);
         const head = document.createElement('summary'); head.className = 'player-source-heading';
         head.draggable = ready;
         head.ondragstart = event => dragStart(event, data);
@@ -239,26 +273,31 @@
           const line = document.createElement('div'); line.className = 'player-available-link';
           const description = document.createElement('div'); description.className = 'player-link-meta';
           const g = item.presentation.geometry;
+          const preview = document.createElement('span'); preview.className = 'player-link-preview';
           const previewShape = document.createElement('span'); previewShape.className = 'player-link-shape';
           miniShape(previewShape, g.orientation, g.layoutId);
           previewShape.querySelectorAll('.player-segment-shape').forEach(shape => shape.classList.toggle('is-selected', Number(shape.textContent) === g.segmentId));
-          const badges = document.createElement('span'); badges.className = 'player-link-badges';
-          for (const value of [g.orientation === 'portrait' ? 'Na výšku' : 'Na šířku', 'Styl ' + g.layoutId,
-            'Segment ' + g.segmentId, item.presentation.interaction === 'interactive' ? 'Interaktivní' : 'Pouze zobrazování']) {
-            const badge = document.createElement('span'); badge.textContent = value; badges.append(badge);
-          }
-          description.append(previewShape, badges);
+          const interaction = item.presentation.interaction === 'interactive';
+          const interactionLabel = interaction ? 'Interaktivní' : 'Pouze zobrazování';
+          previewShape.setAttribute('role', 'img');
+          previewShape.setAttribute('aria-label', (g.orientation === 'portrait' ? 'Na výšku' : 'Na šířku') +
+            ', styl ' + g.layoutId + ', segment ' + g.segmentId);
+          const interactionIcon = document.createElement('span'); interactionIcon.className = 'player-link-interaction';
+          interactionIcon.dataset.interaction = interaction ? 'interactive' : 'display';
+          interactionIcon.title = interactionLabel; interactionIcon.setAttribute('aria-label', interactionLabel);
+          interactionIcon.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+            (interaction ? 'M9 12V5a2 2 0 0 1 4 0v5l2-1 5 3v5l-3 4h-6l-6-7a2 2 0 0 1 3-2l1 1M3 5H1M5 2V0M2 9l-2 1' :
+              'M3 4h18v13H3zM8 21h8M12 17v4') + '"/></svg>';
+          preview.append(previewShape, interactionIcon);
+          const caption = document.createElement('small'); caption.textContent = 'Styl ' + g.layoutId;
+          description.append(preview, caption);
           const link = document.createElement('a'); link.href = '/o/' + item.id;
           link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Otevřít ↗';
           line.append(description, link); links.append(line);
         }
         const actions = document.createElement('div'); actions.className = 'player-source-actions';
-        const select = button('Vybrat pro segment', () => { pendingId = source.key; render(); $('screen-map').scrollIntoView({ block: 'nearest' }); });
-        select.className = 'edu-admin__button edu-admin__button--secondary'; select.disabled = !ready;
-        actions.append(select);
-        const create = document.createElement('a'); create.className = 'player-create-output';
-        create.href = APP_SETTINGS[appId]; create.target = '_blank'; create.rel = 'noopener noreferrer';
-        create.textContent = 'Vytvořit další výstup ↗'; actions.append(create);
+        const create = settingsLink(appId, null, 'Vytvořit další výstup →');
+        create.className = 'player-create-output'; actions.append(create);
         card.append(links, actions); body.append(card);
       }
       group.append(body); host.append(group);
@@ -271,21 +310,15 @@
     for (const rect of geometry) {
       const segment = config.segments[rect.id - 1];
       const box = document.createElement('div'); box.className = 'player-canvas-segment';
-      box.dataset.dropSegment = String(rect.id); box.tabIndex = 0; box.setAttribute('role', 'button');
+      box.dataset.dropSegment = String(rect.id); box.setAttribute('role', 'group');
       box.setAttribute('aria-label', 'Segment ' + rect.id + ': ' + rect.width + ' × ' + rect.height + ' px, ' +
-        outputCount(segment.entries.length) + (pendingId && canPlace({ kind: 'group', key: pendingId }, rect.id) ? ', vložit vybraný výstup' : ''));
+        outputCount(segment.entries.length));
       box.style.left = rect.x / rect.canvasWidth * 100 + '%'; box.style.top = rect.y / rect.canvasHeight * 100 + '%';
       box.style.width = rect.width / rect.canvasWidth * 100 + '%'; box.style.height = rect.height / rect.canvasHeight * 100 + '%';
-      box.classList.toggle('can-insert', Boolean(pendingId && canPlace({ kind: 'group', key: pendingId }, rect.id)));
       const number = document.createElement('strong'); number.textContent = 'Segment ' + rect.id;
       const info = document.createElement('small'); info.textContent = segment.entries.length ?
         outputCount(segment.entries.length) : 'Přetáhněte obsah';
       box.append(number, info);
-      if (box.classList.contains('can-insert')) {
-        const hint = document.createElement('em'); hint.textContent = 'Vložit sem'; box.append(hint);
-      }
-      box.onclick = () => { if (pendingId) place({ kind: 'group', key: pendingId }, rect.id); };
-      box.onkeydown = event => { if (pendingId && ['Enter', ' '].includes(event.key)) { event.preventDefault(); box.click(); } };
       dragTarget(box, rect.id); host.append(box);
     }
     const lanes = $('segment-lanes'); lanes.replaceChildren();
@@ -297,11 +330,6 @@
       const title = document.createElement('h3'); title.textContent = 'Segment ' + rect.id;
       const size = document.createElement('small'); size.textContent = rect.width + ' × ' + rect.height + ' px';
       heading.append(title, size);
-      if (pendingId) {
-        const add = button(canPlace({ kind: 'group', key: pendingId }, rect.id) ? 'Vložit sem' : 'Chybí odkaz',
-          () => place({ kind: 'group', key: pendingId }, rect.id));
-        add.className = 'edu-admin__button edu-admin__button--secondary'; heading.append(add);
-      }
       lane.append(heading);
       if (!segment.entries.length) {
         const empty = document.createElement('p'); empty.className = 'player-lane-empty';
@@ -339,8 +367,7 @@
       });
       dragTarget(lane, rect.id); lanes.append(lane);
     }
-    $('canvas-hint').textContent = pendingId ? 'Výstup je vybraný. Klikněte na cílový segment nebo na Vložit sem.' :
-      'Přetáhněte výstup zleva do požadovaného segmentu. V jednom segmentu se výstupy střídají v pořadí níže.';
+    $('canvas-hint').textContent = 'Přetáhněte výstup zleva do požadovaného segmentu. V jednom segmentu se výstupy střídají v pořadí níže.';
   }
   function render() {
     for (const control of document.querySelectorAll('[data-orientation]'))
@@ -374,7 +401,7 @@
     if (current.appId !== 'player' || current.profileId !== profileId) throw Error('Výstup patří jinému profilu.');
     config = model.validate(current.draft.payload);
     outputId = id;
-    baseline = JSON.stringify(config); selectedItem = null; pendingId = '';
+    baseline = JSON.stringify(config); selectedItem = null;
     const url = new URL(location.href); url.searchParams.set('player-id', id); history.replaceState(null, '', url);
     $('existing').value = id;
     $('open').hidden = current.state !== 'published';
@@ -487,7 +514,7 @@
   };
   $('new').onclick = () => {
     if (dirty() && !confirm('Začít novou obrazovku? Neuložené změny se ztratí.')) { $('existing').value = outputId; return; }
-    config = model.empty(); outputId = ''; selectedItem = null; pendingId = ''; baseline = JSON.stringify(config);
+    config = model.empty(); outputId = ''; selectedItem = null; baseline = JSON.stringify(config);
     const url = new URL(location.href); url.searchParams.delete('player-id'); history.replaceState(null, '', url);
     $('existing').value = ''; $('open').hidden = true; $('copy').disabled = true;
     render(); note('Nová obrazovka je připravená.');

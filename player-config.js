@@ -353,7 +353,7 @@
         row.append(touchGrip({ kind: 'entry', segmentId: rect.id, index }));
         const label = document.createElement('strong'); label.className = 'player-lane-select';
         label.textContent = (index + 1) + '. ' + (item?.label || item?.sourceName || model.APPS[entry.appId] || 'Nedostupný výstup');
-        const duration = document.createElement('label'); duration.className = 'player-lane-duration';
+        const duration = document.createElement('div'); duration.className = 'player-lane-duration';
         const seconds = document.createElement('input'); seconds.type = 'number'; seconds.min = '5'; seconds.max = '3600';
         seconds.step = '1'; seconds.value = String(entry.seconds); seconds.setAttribute('aria-label', 'Doba zobrazení výstupu ' + (index + 1) + ' v segmentu ' + rect.id + ' v sekundách');
         seconds.onchange = () => {

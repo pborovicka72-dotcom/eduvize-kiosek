@@ -52,7 +52,9 @@ function warmAll(){
   const id=child.id,theme=warmPath(id,'/theme');
   if(!readWarm(theme))storeWarm(theme,await client.getPublicTheme(id));
  },4);
- void run(buttons.filter(button=>['day-progress','school-systems','weather','news','transport','menu'].includes(button.appId)).sort((a,b)=>Number(b.appId==='day-progress')-Number(a.appId==='day-progress')),button=>warmData(button,s),2);
+ // The day application owns its hourly data cache. Its prepared frame loads
+ // that cache, so fetching the same feed here would duplicate the request.
+ void run(buttons.filter(button=>['school-systems','weather','news','transport','menu'].includes(button.appId)),button=>warmData(button,s),2);
 }
 
 

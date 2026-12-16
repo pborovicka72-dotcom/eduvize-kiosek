@@ -21,26 +21,7 @@
 
   const schoolViews=Object.freeze({overview:'Školní přehled · žáci',teacher_overview:'Školní přehled · učitelé',timetable:'Rozvrhy tříd · aktuální',permanent:'Rozvrhy tříd · stálé',teacher_timetable:'Rozvrhy učitelů · aktuální',teacher_permanent:'Rozvrhy učitelů · stálé',changes:'Suplování',staffchanges:'Náhrady učitelů',guards:'Změny dozorů',events:'Veřejné akce',notices:'Oznámení',substitution_overview:'Přehled suplování'});
   const schoolProviders=Object.freeze({bakalari:'Bakaláři',edupage:'EduPage',edookit:'Edookit',skolaonline:'Škola OnLine'});
-  const schoolCapabilities=new Set(['timetable','permanent','changes','staffchanges','guards','events','notices']);
-  function availableSchoolViews(provider,capabilities){
-    const supported=new Set(Array.isArray(capabilities)?capabilities.filter(value=>schoolCapabilities.has(value)):[]);
-    return Object.keys(schoolViews).filter(view=>view!=='substitution_overview'&&!(provider==='skolaonline'&&view.startsWith('teacher_'))&&(['overview','teacher_overview'].includes(view)||supported.has(view.replace(/^teacher_/,''))));
-  }
-  async function currentSchoolCapabilities(){
-    const auth=root.EduvizeAdminAuth;await auth?.ready;const profile=auth?.status()?.profileId;
-    if(!auth?.getToken('configurations')||!/^[a-f0-9]{32}$/.test(profile||''))throw Error('Vyberte uložený školní profil.');
-    // The shared profile client deliberately does not allow SIS connection
-    // administration routes. Read this app's own status with the scoped token.
-    const response=await fetch('/skolni-systemy/api/admin/status',{cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+auth.getToken('configurations')}});
-    if(auth.status().profileId!==profile)throw Error('Profil se během načítání změnil.');
-    const data=await response.json();
-    if(!response.ok)throw Error(data.message||'Možnosti školního systému nejsou dostupné.');
-    if(!data.connected)throw Error('Školní systém není připojený.');
-    const provider=data.connectionMode==='interface'?'bakalari':data.connectionMode;
-    if(!Object.hasOwn(schoolProviders,provider))throw Error('Připojený školní systém není rozpoznán.');
-    return {provider,views:availableSchoolViews(provider,data.cachedCapabilities)};
-  }
-  function schoolSettings(item){
+    function schoolSettings(item){
     let legacy='';
     try{if(identify(item.appUrl)==='school-systems')legacy=new URL(item.appUrl).searchParams.get('view')||'';}catch{}
     return {view:Object.hasOwn(schoolViews,item.schoolView)?item.schoolView:Object.hasOwn(schoolViews,legacy)?legacy:''};
@@ -51,24 +32,13 @@
   }
   function schoolEditor(host,item,onChange){
     const settings=schoolSettings(item);
-    const label=document.createElement('label');label.className='edu-admin__field';label.textContent='Typ přehledu';
-    const select=document.createElement('select'),note=document.createElement('p');
-    select.disabled=true;select.add(new Option('Načítám dostupné přehledy…',''));
-    note.className='edu-admin__hint kiosk-app-source-note';note.setAttribute('role','status');
+    const label=document.createElement('label');label.className='edu-admin__field';label.textContent='Typ výstupu';
+    const select=document.createElement('select');
+    select.add(new Option('Podle nastavení Školních informačních systémů',''));
+    for(const [view,title] of Object.entries(schoolViews))if(view!=='substitution_overview')select.add(new Option(title,view));
+    select.value=settings.view||'';
     select.onchange=()=>{if(select.value)setSchoolSetting(item,'view',select.value);else{delete item.schoolView;delete item.appUrl;}onChange();};
-    label.append(select);host.append(label,note);
-    void Promise.all([currentSchoolSystem(),currentSchoolCapabilities()]).then(([school,capabilities])=>{
-      if(!label.isConnected||item.target!=='school-systems')return;
-      if(school.provider!==capabilities.provider)throw Error('Uložený školní systém se liší od připojeného. Obnovte nastavení Školních systémů.');
-      const defaultAvailable=capabilities.views.includes(school.view);
-      select.replaceChildren(new Option(defaultAvailable?'Podle nastavení Školních systémů':'Vyberte dostupný přehled…',''));
-      select.options[0].disabled=!defaultAvailable;
-      for(const view of capabilities.views)select.add(new Option(schoolViews[view],view));
-      select.disabled=false;
-      if(settings.view&&!capabilities.views.includes(settings.view)){delete item.schoolView;delete item.appUrl;onChange();return;}
-      select.value=settings.view||'';
-      note.textContent=!defaultAvailable?'Uložený přehled už připojený systém neposkytuje. Vyberte jiný typ.':capabilities.views.length?'Nabídka odpovídá možnostem připojeného systému '+schoolProviders[school.provider]+'.':'Připojený systém zatím neposkytuje žádný dostupný přehled.';
-    }).catch(error=>{if(note.isConnected)note.textContent='Přehledy se nepodařilo načíst: '+error.message;});
+    label.append(select);host.append(label);
   }
 
   function buttonKey(item){return JSON.stringify([item?.type,item?.target,item?.appUrl||'',item?.label||'']);}
@@ -363,7 +333,7 @@
   }
   async function resolveOutput(item,{prepare=true}={}){
    if(item.type!=='app'||!Object.hasOwn(names,item.target))throw Error('Vyberte aplikaci Eduvize.');
-   const [initial,schoolSystem]=await Promise.all([outputChoices(item.target,{fresh:prepare}),item.target==='school-systems'?currentSchoolSystem():Promise.resolve(null)]);let result=initial;result.check();
+   const [initial,schoolSystem]=await Promise.all([outputChoices(item.target),item.target==='school-systems'?currentSchoolSystem():Promise.resolve(null)]);let result=initial;result.check();
    let selected=pickPublished(item,result,schoolSystem);
    if(!selected&&item.target==='gallery'){
     const galleries=await galleryOutputs(item.gallerySourceType==='website'?'website':'album',prepare);galleries.check();

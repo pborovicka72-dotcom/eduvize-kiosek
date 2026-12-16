@@ -19,7 +19,6 @@ async function compile(saved,presentation,{origin,context,client,resolveExternal
  const c=structuredClone(saved.data),scope=context(),unchanged=()=>{const now=context();if(now.schoolId!==scope.schoolId||now.profileId!==scope.profileId)reject('Školní profil se změnil.');};
  const saver=c.screenSaver||{},saverMode=['image','video'].includes(saver.mode)?saver.mode:'off';
  const payload={title:c.title||'Kiosek',subtitle:c.subtitle||'',startPage:'home',menuLayout:c.menuLayout!==false,menuPosition:c.menuPosition||'left',tileCount:c.tileCount,idleSeconds:c.idleSeconds??60,keyboardMode:c.keyboardMode||'auto',defaultApp:c.defaultApp||'',showLogo:c.showLogo??c.showInfoPanel===true,school:{},remote:c.remoteControl===false?null:{mode:'publication-pair-v1'},screenSaver:{mode:saverMode,idleSeconds:saverMode==='off'?0:Number(saver.idleSeconds),prompt:String(saver.prompt||'')},pages:[]};
- const galleryPages=[];let galleryPageId=null;
  // Warm independent application catalogs concurrently. Each catalog is still
  // loaded fresh once for this save, and outputChoices shares that same flight
  // with every button of the application.
@@ -63,21 +62,6 @@ async function compile(saved,presentation,{origin,context,client,resolveExternal
    const common={id:'p'+pi+'-b'+bi,label:b.label,icon:typeof b.icon==='string'?b.icon:''};
    if(b.type==='page'){p.buttons.push({...common,type:'page',pageId:b.target});continue;}
    if(b.type==='app'){
-    if(b.target==='gallery'&&!['album','website'].includes(b.gallerySourceType)){
-     if(galleryPageId){p.buttons.push({...common,icon:'gallery',type:'page',pageId:galleryPageId});continue;}
-     const result=await root.EduvizeKioskApps.galleryOutputs('album',true);result.check();unchanged();
-     if(!result.items.length)reject('Fotogalerie nemá žádné použitelné uložené album v tomto profilu. Přidejte album v aplikaci Fotogalerie.');
-     let pageId='gallery-p'+pi+'-b'+bi;
-     while(c.pages.some(page=>page.id===pageId)||galleryPages.some(page=>page.id===pageId))pageId+='-x';
-     const albumPage={id:pageId,title:b.label||'Fotogalerie',subtitle:'Vyberte album',buttons:[]};
-     for(const [index,selected] of result.items.entries()){
-      const record=await verifyOutput(selected.id,'gallery',selected.sourceKey);
-      if(verifiedOutputs.get(record.id).pub.presentation?.mode!=='kiosk')reject('Zveřejněné album ve formátu Kiosek se změnilo.');
-      albumPage.buttons.push({id:common.id+'-album-'+index,label:selected.sourceLabel||'Album',icon:'gallery',type:'child-output',childOutputId:record.id,appId:'gallery'});
-     }
-     galleryPageId=pageId;galleryPages.push(albumPage);
-     p.buttons.push({...common,icon:'gallery',type:'page',pageId});continue;
-    }
     const selected=await root.EduvizeKioskApps.resolveOutput(b);unchanged();
     const u=new URL(selected.url,origin),m=u.origin===origin&&!u.search&&!u.hash&&u.pathname.match(/^\/o\/([a-f0-9]{32})$/);
     if(!m)reject('Zdroj aplikace '+b.target+' není dostupný.');
@@ -93,8 +77,7 @@ async function compile(saved,presentation,{origin,context,client,resolveExternal
   }
   payload.pages.push(p);
  }
- if(payload.pages.length+galleryPages.length>100)reject('Kiosek může obsahovat nejvýše 100 podstránek.');
- payload.pages.push(...galleryPages);
+ if(payload.pages.length>100)reject('Kiosek může obsahovat nejvýše 100 podstránek.');
  unchanged();return {schemaVersion:1,payloadVersion:1,presentation:structuredClone(presentation),payload};
 }
 root.EduvizeKioskNativeDraft=Object.freeze({compile,mediaSource});

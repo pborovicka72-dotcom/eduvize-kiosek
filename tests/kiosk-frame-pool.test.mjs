@@ -26,6 +26,7 @@ const first={id:'a',type:'app',label:'A'};
 pool.warm([first],async()=>({url:new URL('https://test.skola.eduvize.cz/app/a')}),()=>true);
 await new Promise(resolve=>setTimeout(resolve,30));
 assert.equal(children.length,1,'The target frame must be rendered before the button is opened.');
+assert.equal(children[0].allowFullscreen,true,'Prepared gallery frames must permit fullscreen requests.');
 assert.equal(pool.readyUrl(first).href,'https://test.skola.eduvize.cz/app/a');
 assert.equal(pool.isReady('https://test.skola.eduvize.cz/app/a'),true);
 assert.equal(pool.activate('https://test.skola.eduvize.cz/app/a'),true);

@@ -9,6 +9,7 @@ const footer={id:'navigationActions'};
 const bodyClasses=classes();bodyClasses.add('menu-layout');
 const document={
  body:{classList:bodyClasses},
+ documentElement:{},
  getElementById:id=>id==='contentFrame'?base:id==='navigationActions'?footer:null,
  querySelector:selector=>selector==='.wrap'?{insertBefore:(frame,before)=>{assert.equal(before,footer);children.push(frame)}}:null,
  createElement:()=>{
@@ -19,7 +20,7 @@ const document={
  }
 };
 const window={addEventListener(){},dispatchEvent(){}};
-vm.runInNewContext(fs.readFileSync(new URL('../kiosk-frame-pool.js',import.meta.url),'utf8'),{window,document,URL,setTimeout,clearTimeout,requestAnimationFrame:fn=>fn(),CustomEvent:class{constructor(type,options){this.type=type;this.detail=options.detail}},location:{href:'https://test.skola.eduvize.cz/',origin:'https://test.skola.eduvize.cz'},Promise});
+vm.runInNewContext(fs.readFileSync(new URL('../kiosk-frame-pool.js',import.meta.url),'utf8'),{window,document,URL,setTimeout,clearTimeout,requestAnimationFrame:fn=>fn(),getComputedStyle:()=>({getPropertyValue:()=> '2'}),CustomEvent:class{constructor(type,options){this.type=type;this.detail=options.detail}},location:{href:'https://test.skola.eduvize.cz/',origin:'https://test.skola.eduvize.cz'},Promise});
 const pool=window.EduvizeKioskFramePool;
 pool.reset('profile-a:revision-1');
 const first={id:'a',type:'app',label:'A'};
@@ -42,6 +43,9 @@ bodyClasses.remove('menu-layout');
 pool.activate('https://test.skola.eduvize.cz/app/a');
 assert.equal(base.style.opacity,'0','A non-menu page keeps the shared content slot for the prepared frame.');
 assert.equal(children[0].style.width,'900px');
+bodyClasses.add('zoom-frame');pool.syncRect();
+assert.equal(children[0].style.width,'450px','A prepared frame must scale using the same segment width as the primary frame.');
+assert.equal(children[0].style.transform,'scale(2)');
 pool.deactivate();
 assert.equal(base.style.opacity,'');
 pool.reset('profile-b:revision-1');

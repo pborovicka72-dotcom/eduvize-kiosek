@@ -162,7 +162,7 @@
 .player-create-output{display:inline-flex;align-items:center;min-height:36px;padding:6px 10px;border:1px solid var(--edu-admin-border);border-radius:var(--edu-admin-control-radius);background:var(--edu-admin-surface);color:var(--edu-admin-primary)!important;text-decoration:none!important;font-size:13px;font-weight:700}
 .player-create-output:hover{background:var(--edu-admin-secondary)}
 .player-lane-duration{display:inline-flex;flex-direction:row;align-items:center;flex-wrap:nowrap;gap:3px;flex:none;white-space:nowrap;font-size:12px;font-weight:400}
-.ev-admin .player-canvas-card .player-lane-duration input[type=number]{box-sizing:border-box;flex:0 0 50px;width:50px;min-width:50px;max-width:50px;min-height:32px;height:32px;padding:3px 2px;text-align:center}
+.ev-admin .edu-admin__card.player-canvas-card .player-lane-entry .player-lane-duration input[type=number]{box-sizing:border-box;flex:0 0 50px;width:50px;min-width:50px;max-width:50px;min-height:32px;height:32px;padding:3px 2px;text-align:center}
 .player-lane-duration span{display:inline;flex:none;font-weight:400}
 .player-lane-entry>.edu-admin__button{flex:none;min-width:32px;min-height:32px;padding:3px;font-size:16px;line-height:1}
 .player-lane-remove svg{display:block;width:18px;height:18px;margin:auto}

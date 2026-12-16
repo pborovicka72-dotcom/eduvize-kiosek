@@ -168,7 +168,18 @@
     });
     root.parent.postMessage({ type: 'eduvize-player-preview-ready' }, location.origin);
   }
-  const polling = preview ? null : setInterval(refresh, 30000);
-  root.addEventListener('pagehide', () => { stopped = true; clearInterval(polling); stop(); }, { once: true });
-  if (!preview) refresh();
+  let polling=null;
+  async function poll(){
+    if(stopped)return;
+    await refresh();
+    if(stopped)return;
+    let seconds=30;
+    try{
+      const response=await root.fetch('/api/design-system/refresh-intervals',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(3000)});
+      if(response.ok){const configured=(await response.json()).intervals?.player;if(Number.isInteger(configured)&&configured>=30&&configured<=300)seconds=configured;}
+    }catch(_){}
+    if(!stopped)polling=root.setTimeout(poll,seconds*1000);
+  }
+  root.addEventListener('pagehide', () => { stopped = true; root.clearTimeout(polling); stop(); }, { once: true });
+  if (!preview)void poll();
 })(window);

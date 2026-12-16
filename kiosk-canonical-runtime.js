@@ -3,6 +3,8 @@
 const policies={'menu':'/jidelnicek/published.html','weather':'/pocasi/published','transport':'/eduvize-jizdni-rady/published.html','holidays':'/eduvize-svatky/published.html','wisdom':'/eduvize-moudrost-dne/published.html','documents':'/eduvize-dokumenty/published.html','news':'/aktuality/published','school-systems':'/skolni-systemy/published.html','day-progress':'/prubeh-dne/','school-calendar':'/eduvize-skolni-kalendar/published.html','gallery':'/eduvize-styly/fotogalerie/published.html'};
 let current=null,client=null,host=null,runtime=null,stopped=false,epoch=0,activeChild=null,previewChild=null;
 const preparedActions=new Map();
+const pendingPrepared=new Map();
+let lastBackgroundVerification=Date.now(),backgroundVerificationRunning=false;
 const previewSnapshots=new Map();
 const preparedPreviewSnapshots=new Map();
 function previewSnapshot(id){
@@ -18,16 +20,22 @@ let remoteControls=[];
 // One kiosk session may revisit a published child many times. Keep only verified
 // public replies in memory; the normal network path remains the cold-start path.
 const warmChildren=new Map(),warmValues=new Map(),warmPending=new Map();
+const resolvedChildren=new Map();
 const warmPath=(id,suffix='')=>'/api/public/v1/outputs/'+id+suffix;
 function storeWarm(path,value){warmValues.set(path,{value:structuredClone(value),at:Date.now()});}
 function readWarm(path){const item=warmValues.get(path);return item&&Date.now()-item.at<75000?structuredClone(item.value):null;}
-async function verifiedChild(button,s){
+async function verifiedChild(button,s,{fresh=false}={}){
  const key=s.publishedRevision+':'+button.refId,prior=warmChildren.get(key);
- if(prior&&Date.now()-prior.at<60000)return prior.promise;
- const promise=Promise.all([client.getPublicChildDescriptor({parentOutputId:s.id,refId:button.refId,appId:button.appId,parentPublishedRevision:s.publishedRevision,policy:policy(button.appId)}),client.getPublicOutput(button.refId)]).then(([d,child])=>{
-  if(child.id!==button.refId||child.appId!==button.appId||child.publishedRevision!==d.publishedRevision||!['web','nsp','kiosk'].includes(child.presentation?.mode))throw Error('Neplatný formát vložené aplikace.');
+ if(!fresh&&prior&&Date.now()-prior.at<15000)return prior.promise;
+ const knownId=fresh?resolvedChildren.get(button.refId):null;
+ const knownOutput=knownId?client.getPublicOutput(knownId,{fresh:true}).then(value=>({value}),error=>({error})):null;
+ const promise=client.getPublicChildDescriptor({parentOutputId:s.id,refId:button.refId,appId:button.appId,parentPublishedRevision:s.publishedRevision,policy:policy(button.appId)}).then(async d=>{
+  if(knownOutput&&knownId===d.outputId){const result=await knownOutput;if(result.error)throw result.error;return [d,result.value];}
+  return [d,await client.getPublicOutput(d.outputId,{fresh})];
+ }).then(([d,child])=>{
+  if(child.id!==d.outputId||child.appId!==button.appId||child.publishedRevision!==d.publishedRevision||child.presentation?.mode!=='kiosk')throw Error('Neplatný formát vložené aplikace.');
   if(child.presentation.mode==='kiosk'&&(child.presentation.geometry?.registryId!=='kiosk-viewport'||child.presentation.geometry.registryVersion!==1||!(child.presentation.geometry.width>=240)||!(child.presentation.geometry.height>=240)))throw Error('Neplatný formát vložené aplikace.');
-  storeWarm(warmPath(button.refId),child);return {d,child};
+  resolvedChildren.set(button.refId,child.id);storeWarm(warmPath(child.id),child);return {d,child};
  });
  warmChildren.set(key,{promise,at:Date.now()});
  try{return await promise;}catch(error){warmChildren.delete(key);throw error;}
@@ -41,10 +49,12 @@ function warmAll(){
  // provider cannot prevent the next app from being ready to paint.
  void run(buttons,async button=>{
   const {child}=await verifiedChild(button,s);if(!active())return;
-  const id=button.refId,theme=warmPath(id,'/theme');
+  const id=child.id,theme=warmPath(id,'/theme');
   if(!readWarm(theme))storeWarm(theme,await client.getPublicTheme(id));
  },4);
- void run(buttons.filter(button=>['day-progress','school-systems','weather','news','transport','menu'].includes(button.appId)).sort((a,b)=>Number(b.appId==='day-progress')-Number(a.appId==='day-progress')),button=>warmData(button,s),2);
+ // The day application owns its hourly data cache. Its prepared frame loads
+ // that cache, so fetching the same feed here would duplicate the request.
+ void run(buttons.filter(button=>['school-systems','weather','news','transport','menu'].includes(button.appId)),button=>warmData(button,s),2);
 }
 
 
@@ -54,17 +64,16 @@ function dataSuffix(button){
  while([0,6].includes(day.getUTCDay()))day.setUTCDate(day.getUTCDate()+1);
  return '/data?date='+day.toISOString().slice(0,10);
 }
-function warmData(button,s){
- const path=warmPath(button.refId,dataSuffix(button)),cached=readWarm(path);
+async function warmData(button,s){
+ const {child}=await verifiedChild(button,s),path=warmPath(child.id,dataSuffix(button)),cached=readWarm(path);
  if(cached!==null)return Promise.resolve(cached);
  const pending=warmPending.get(path);if(pending)return pending;
  const promise=(async()=>{
-  await verifiedChild(button,s);
   if(stopped||current?.snapshot.publishedRevision!==s.publishedRevision)return null;
   let value;
   for(let attempt=0;attempt<2;attempt++){
    try{
-    value=button.appId==='school-systems'?await fetch(path,{headers:{Accept:'application/json'},credentials:'same-origin',cache:'no-store',redirect:'error'}).then(async response=>{if(!response.ok){const error=Error('School data unavailable');error.status=response.status;throw error;}return response.json();}):await client.getPublicData(button.refId);
+    value=button.appId==='school-systems'?await fetch(path,{headers:{Accept:'application/json'},credentials:'same-origin',cache:'no-store',redirect:'error'}).then(async response=>{if(!response.ok){const error=Error('School data unavailable');error.status=response.status;throw error;}return response.json();}):await client.getPublicData(child.id);
     break;
    }catch(error){if(attempt||![409,503].includes(error?.status))throw error;await new Promise(resolve=>setTimeout(resolve,1500));}
   }
@@ -79,7 +88,7 @@ function warmDataForPath(path){
  if(stopped||!current)return null;
  let key;try{const url=new URL(path,location.origin);if(url.origin!==location.origin)return null;key=url.pathname+url.search;}catch{return null;}
  const cached=readWarm(key);if(cached!==null)return Promise.resolve(cached);
- const button=current.snapshot.payload.pages.flatMap(page=>page.buttons).find(item=>item.type==='child-output'&&['school-systems','day-progress','weather','news','transport','menu'].includes(item.appId)&&warmPath(item.refId,dataSuffix(item))===key);
+ const button=current.snapshot.payload.pages.flatMap(page=>page.buttons).find(item=>item.type==='child-output'&&['school-systems','day-progress','weather','news','transport','menu'].includes(item.appId)&&warmPath(resolvedChildren.get(item.refId),dataSuffix(item))===key);
  return button?warmData(button,current.snapshot):null;
 }
 
@@ -180,7 +189,7 @@ async function wrap(id){
  try{await load(id);}catch(error){loading.remove();main.replaceChildren(...previous);throw error;}
  const p=current.snapshot.presentation;if(p.mode==='web'){loading.remove();main.replaceChildren(...previous);return false;}
  const g=p.geometry;let width,height;if(p.mode==='nsp'){const rect=root.EduvizeNSPLayouts.layouts[g.orientation]?.[g.layoutId]?.[g.segmentId-1];if(!rect)throw Error('Neplatná geometrie kiosku.');[width,height]=rect;}else{width=g.width;height=g.height;}
- frame.style.width=width+'px';frame.style.height=height+'px';document.body.style.overflow='hidden';const fit=()=>{frame.style.transform='scale('+Math.min(innerWidth/width,innerHeight/height)+')';};fit();root.addEventListener('resize',fit);
+ frame.style.width=width+'px';frame.style.height=height+'px';document.body.style.overflow='hidden';const fit=()=>{frame.style.transform=root.EduvizeNSPViewportFit.transform(innerWidth,innerHeight,width,height);};fit();root.addEventListener('resize',fit);
  const config=current.projection.config;
  const home=config.pages?.find(page=>page.id==='home');
  const waitForInitialContent=config.menuLayout!==false&&home?.buttons?.some(button=>button.type==='app'&&button.target===config.defaultApp);
@@ -250,8 +259,8 @@ function embeddedPresentationFor(child){
  return {mode:'kiosk',interaction:'interactive',kioskLayout:document.body.classList.contains('menu-layout')?'menu':'tiles',geometry:{registryId:'kiosk-viewport',registryVersion:1,orientation,width,height}};
 }
 function activateDetails(button,details){
- const {url,sandbox,allow,childPresentation}=details;
- activeChild=['child-output','documents-library'].includes(button.type)?{button,url:url.href,presentation:childPresentation||{mode:'kiosk',interaction:'interactive'}}:null;
+ const {url,sandbox,allow,childPresentation,childOutputId}=details;
+ activeChild=['child-output','documents-library'].includes(button.type)?{button,url:url.href,outputId:childOutputId||null,presentation:childPresentation||{mode:'kiosk',interaction:'interactive'}}:null;
  for(const frame of new Set([document.getElementById('contentFrame'),activeFrame()])){frame.setAttribute('sandbox',sandbox);frame.setAttribute('allow',allow);}
  scheduleChildFit();
 }
@@ -259,11 +268,13 @@ async function resolveDetails(item,activate){
  if(stopped||!current)throw Error('Výstup není dostupný.');const ticket=epoch,s=current.snapshot;
  const button=s.payload.pages.flatMap(p=>p.buttons).find(b=>b.id===item.id);
  if(!button)throw Error('Akce není součástí publikovaného kiosku.');
- let url,childPresentation=null,sandbox='allow-scripts allow-same-origin allow-forms',allow='autoplay; fullscreen';
+ let url,childPresentation=null,childOutputId=null,childPublishedRevision=null,sandbox='allow-scripts allow-same-origin allow-forms',allow='autoplay; fullscreen';
  if(button.type==='child-output'){
-  const {d,child}=await verifiedChild(button,s);
+  const {d,child}=await verifiedChild(button,s,{fresh:true});
   childPresentation=child.presentation;
   url=new URL(d.renderer.url,location.origin);
+  childOutputId=child.id;
+  childPublishedRevision=child.publishedRevision;
  }else if(button.type==='documents-library'){
   if(!/^[a-f0-9]{32}$/.test(button.publicProfile||''))throw Error('Neplatný školní profil dokumentů.');
   url=new URL('/display',location.origin);
@@ -276,15 +287,28 @@ async function resolveDetails(item,activate){
  else if(button.type==='media'){const m=s.media.find(m=>m.id===button.mediaId);if(!m||m.url!=='/api/public/v1/outputs/'+s.id+'/media/'+m.id)throw Error('Médium není součástí výstupu.');url=new URL(m.url,location.origin);sandbox='';allow='';}
  else throw Error('Neplatná cílová akce.');
  if(ticket!==epoch||stopped)throw Error('Publikace se změnila.');
- const details={url,sandbox,allow,childPresentation};
+ const details={url,sandbox,allow,childPresentation,childOutputId,childPublishedRevision};
  if(activate)activateDetails(button,details);
  return details;
 }
 function resolve(item){return resolveDetails(item,true).then(result=>result.url);}
-async function prepare(item){
- const details=await resolveDetails(item,false);
- preparedActions.set(item.id,{outputId:current.snapshot.id,revision:current.snapshot.publishedRevision,details});
- return details;
+async function prepare(item,{fresh=false}={}){
+ const snapshot=current?.snapshot,cached=preparedActions.get(item.id);
+ if(!fresh&&snapshot&&cached?.outputId===snapshot.id&&cached.revision===snapshot.publishedRevision)return cached.details;
+ if(pendingPrepared.has(item.id))return pendingPrepared.get(item.id);
+ const task=resolveDetails(item,false).then(details=>{
+  if(current?.snapshot.id===snapshot.id&&current.snapshot.publishedRevision===snapshot.publishedRevision)preparedActions.set(item.id,{outputId:snapshot.id,revision:snapshot.publishedRevision,verifiedAt:Date.now(),details});
+  return details;
+ }).finally(()=>{if(pendingPrepared.get(item.id)===task)pendingPrepared.delete(item.id);});
+ pendingPrepared.set(item.id,task);return task;
+}
+async function refreshPrepared(){
+ if(stopped||backgroundVerificationRunning||!current)return;
+ backgroundVerificationRunning=true;lastBackgroundVerification=Date.now();
+ const snapshot=current.snapshot,items=snapshot.payload.pages.flatMap(page=>page.buttons).filter(button=>button.type==='child-output'&&preparedActions.has(button.id));
+ let cursor=0;
+ try{await Promise.all(Array.from({length:Math.min(4,items.length)},async()=>{while(!stopped&&current?.snapshot.id===snapshot.id&&current.snapshot.publishedRevision===snapshot.publishedRevision&&cursor<items.length){try{await prepare(items[cursor++],{fresh:true});}catch{}}}));}
+ finally{backgroundVerificationRunning=false;}
 }
 function activatePrepared(item,url){
  const prepared=preparedActions.get(item.id),s=current?.snapshot;
@@ -370,7 +394,7 @@ function remoteSnapshot(){
   try{
    const doc=frame.contentDocument;
    const childUrl=doc?.location&&new URL(doc.location.href),publishedUrl=new URL(child.url);
-   if(childUrl?.origin===location.origin&&childUrl.pathname===publishedUrl.pathname&&childUrl.searchParams.get('edu-output')===child.button.refId&&doc.readyState!=='loading'){
+   if(childUrl?.origin===location.origin&&childUrl.pathname===publishedUrl.pathname&&childUrl.searchParams.get('edu-output')===child.outputId&&doc.readyState!=='loading'){
     childControlItems(doc,child.button.appId);
     detail=childDetail(doc,child.button.appId);
    }
@@ -386,7 +410,7 @@ function remoteSnapshot(){
 function activate(id){if(stopped)return;if(id==='home'){host.activity();document.getElementById('home').click();return;}if(id==='back'){host.activity();document.getElementById('back').click();return;}const match=/^control:(\d{1,2})$/.exec(id);if(match){const snapshot=remoteSnapshot(),entry=remoteControls[Number(match[1])];if(snapshot.activeRefId&&entry&&snapshot.items.some(item=>item.id===id&&item.label===entry.label)){host.activity();entry.element.click();}return;}const b=[...document.querySelectorAll('#tiles button.tile')].find(b=>!b.disabled&&b.dataset.publicationButtonId===id);if(b){host.activity();b.click();}}
 function attach(native){
  if(host||!current)throw Error('Neplatná inicializace přehrávače.');host=native;
- runtime=root.EduvizeOutputRuntime.start({appId:'kiosk',outputId:current.snapshot.id,render(snapshot){if(stopped)return;if(snapshot.publishedRevision!==current.snapshot.publishedRevision){activeChild=null;epoch++;root.dispatchEvent(new Event('eduvize-kiosk-remote-stop'));}if(snapshot.publishedRevision!==current.snapshot.publishedRevision){warmChildren.clear();warmValues.clear();preparedActions.clear();}current={snapshot,projection:project(snapshot)};native.apply(structuredClone(current.projection.config));root.setTimeout(warmAll,0);},clear,onReady(){if(stopped)return;paint('ready');void verifyActiveChild();},onError:pendingError});
+ runtime=root.EduvizeOutputRuntime.start({appId:'kiosk',outputId:current.snapshot.id,render(snapshot){if(stopped)return;if(snapshot.publishedRevision!==current.snapshot.publishedRevision){activeChild=null;epoch++;root.dispatchEvent(new Event('eduvize-kiosk-remote-stop'));}if(snapshot.publishedRevision!==current.snapshot.publishedRevision){warmChildren.clear();warmValues.clear();preparedActions.clear();pendingPrepared.clear();}current={snapshot,projection:project(snapshot)};native.apply(structuredClone(current.projection.config));root.setTimeout(warmAll,0);},clear,onReady(){if(stopped)return;paint('ready');void verifyActiveChild();if(Date.now()-lastBackgroundVerification>=45000)void refreshPrepared();},onError:pendingError});
  root.addEventListener('pagehide',()=>{runtime.stop();clear();},{once:true});
 }
 root.EduvizeKioskCanonicalRuntime=Object.freeze({load,wrap,resolve,prepare,activatePrepared,activatePreparedPreview,resolveLink,attach,activate,remoteSnapshot,previewRemoteSnapshot,activatePreviewControl,unavailable:childUnavailable,childOwnsFormat,embeddedPresentationFor,preparePreview,primePreview,warmValue:readWarm,warmData:warmDataForPath,identity:()=>!stopped&&current?.projection.identity});

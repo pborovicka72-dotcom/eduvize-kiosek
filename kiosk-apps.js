@@ -40,7 +40,7 @@
     label.append(select);host.append(label);
     void Promise.all([currentSchoolSystem(),outputChoices('school-systems')]).then(([school,result])=>{
       result.check();if(!label.isConnected||item.target!=='school-systems')return;
-      const available=new Set(result.items.filter(row=>row.schoolSettings?.provider===school.provider).map(row=>row.schoolSettings.view));
+      const available=new Set(result.allItems.filter(row=>row.schoolSettings?.provider===school.provider).map(row=>row.schoolSettings.view));
       select.replaceChildren(new Option('Podle nastavení Školních informačních systémů',''));
       for(const [view,title] of Object.entries(schoolViews))if(available.has(view))select.add(new Option(title,view));
       select.value=available.has(settings.view)?settings.view:'';select.disabled=false;
@@ -373,7 +373,11 @@
    if(prepare&&!selected&&item.target!=='day-progress'){
     const sources=result.allItems.filter(row=>row.mode!=='kiosk');
     const current=canonicalOutput(item.appUrl);
-    const source=current?sources.find(row=>row.url===current.href):sources.length===1?sources[0]:null;
+    const source=item.target==='school-systems'
+     ?sources.filter(row=>row.schoolSettings?.provider===schoolSystem?.provider&&row.schoolSettings?.view===(schoolSettings(item).view||schoolSystem?.view)).sort(preferredOutput).at(-1)||null
+     :item.target==='weather'
+     ?sources.filter(row=>row.weatherVariant===weatherStyle(item)).sort(preferredOutput).at(-1)||null
+     :current?sources.find(row=>row.url===current.href):sources.length===1?sources[0]:null;
     if(source)selected={...source,...await root.EduvizeKioskAutoOutputs.ensure(item.target,source),mode:'kiosk'};
    }
    if(prepare&&!selected&&!result.items.length&&item.target!=='day-progress'&&root.EduvizeKioskAutoOutputs.savedApps.includes(item.target)){
@@ -402,6 +406,8 @@
      missing.textContent='Použije se poslední publikovaný výstup typu Kiosek.';
      return;
     }
+    const derivable=result.allItems.some(row=>row.mode!=='kiosk'&&(target==='weather'?row.weatherVariant===weatherStyle(item):target==='school-systems'?row.schoolSettings?.provider===school?.provider&&row.schoolSettings?.view===(schoolSettings(item).view||school?.view):false));
+    if(derivable){missing.textContent='Při uložení se z publikovaného výstupu připraví varianta Kiosek.';return;}
     const link=document.createElement('a');link.href=settingsPaths[target]+'?edu-profile='+encodeURIComponent(root.EduvizeAdminAuth.status().profileId);link.textContent='Otevřít nastavení '+names[target];
     missing.replaceChildren(document.createTextNode('Publikovaný výstup typu Kiosek zatím chybí. '),link);
    }).catch(error=>{if(missing.isConnected)missing.textContent='Stav výstupu se nepodařilo ověřit: '+error.message;});

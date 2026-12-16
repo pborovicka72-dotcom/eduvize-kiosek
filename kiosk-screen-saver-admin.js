@@ -110,11 +110,16 @@
     const usage=await request('/usage');
     if(usage.id!==id||!usage.revision||usage.name!==doc.name)throw Error('Identitu souboru se nepodařilo ověřit. Soubor nebyl smazán.');
     if(usage.complete===false)throw Error('Použití souboru se nepodařilo ověřit. Soubor nebyl smazán.');
-    if(usage.canDelete===false){status.textContent='Soubor se používá v jiném výstupu. Nejprve jej tam odeberte.';return;}
-    if(!confirm('Smazat soubor „'+doc.name+'“ ze školní knihovny? Soubor může být použit i v jiné rozpracované konfiguraci. Tuto akci nelze vrátit.')){status.textContent='Soubor nebyl smazán.';return;}
-    await request('',{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirm:id,expectedRevision:usage.revision})});
+    const used=usage.canDelete===false;
+    if(used&&(!usage.usageRevision||!Array.isArray(usage.items)||!usage.items.length))throw Error('Použití souboru se nepodařilo bezpečně ověřit. Soubor nebyl smazán.');
+    const places=used?usage.items.slice(0,2).map(item=>[item.name,item.location].filter(Boolean).join(' – ').slice(0,120)).filter(Boolean):[];
+    const warning=used?'Soubor se používá v '+usage.items.length+' místech'+(places.length?': '+places.join('; ')+(usage.items.length>places.length?'…':''):'')+'. Dotčené výstupy o něj přijdou.\n\n':'';
+    if(!confirm(warning+'Smazat soubor „'+doc.name+'“ ze školní knihovny? Pokud je nastavený jako aktuální spořič, spořič se vypne. Tuto akci nelze vrátit.')){status.textContent='Soubor nebyl smazán.';return;}
+    await request('',{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirm:id,expectedRevision:usage.revision,...(used?{force:true,expectedUsageRevision:usage.usageRevision}:{})})});
     for(const selected of Object.values(variants))if(selected.selected===id)selected.selected='';
-    documents=documents.filter(item=>String(item.id)!==id);options();onChange?.();status.textContent='Soubor byl smazán. Uložte nastavení kiosku.';
+    mode.value='off';documents=documents.filter(item=>String(item.id)!==id);options();status.textContent='Soubor byl smazán. Vypínám spořič a ukládám nastavení…';
+    try{await onChange?.({deleted:true});status.textContent='Soubor byl smazán a spořič vypnut.';}
+    catch(error){status.textContent='Soubor byl smazán a spořič vypnut v editoru, ale nastavení se nepodařilo uložit: '+(error.message||'Zkuste uložení zopakovat.');}
    }catch(error){status.textContent=error.message||'Soubor se nepodařilo smazat.';}
    finally{busy=false;options();}
   }

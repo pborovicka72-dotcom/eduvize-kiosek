@@ -63,6 +63,28 @@
     url.searchParams.set('edu-output', outputId);
     return url.href;
   }
+  function appSegmentAllowed(item, rect, orientation, layoutId) {
+    const appId = item?.appId, presentation = item?.presentation;
+    if (!Object.hasOwn(APPS, appId) || !rect || !presentation || presentation.mode !== 'nsp') return false;
+    const geometry = root.EduvizeNSPLayouts;
+    const w = rect.width, h = rect.height, block = rect.id;
+    if (!geometry?.layouts?.[orientation]?.[layoutId]?.[block - 1]) return false;
+    const interactive = presentation.interaction === 'interactive';
+    if (interactive && geometry.interactionAllowed(w, h, appId, 'nsp') !== true) return false;
+    const contentAllowed = () => orientation === 'portrait' && layoutId === 3 && [3, 4].includes(block) ||
+      geometry.contentAllowed(w, h, orientation, layoutId, block) === true;
+    if (['documents', 'menu', 'gallery', 'school-calendar'].includes(appId)) return contentAllowed();
+    if (appId === 'weather') {
+      if (item.sourceName === 'Meteostanice') return geometry.kioskAllowed(w, h, orientation, layoutId, block) === true;
+      return !interactive || contentAllowed();
+    }
+    if (appId === 'school-systems') {
+      if (!interactive && /(?:Suplování|Události|Veřejné akce)$/.test(item.sourceName || '')) return true;
+      const ratio = w / h;
+      return w >= 1200 && h >= 1000 && w * h >= 1900000 && ratio >= .55 && ratio <= 2.65;
+    }
+    return true;
+  }
   function libraryGroups(items) {
     const groups = new Map();
     for (const item of items) {
@@ -88,5 +110,5 @@
     }
     return [...groups.values()];
   }
-  root.EduvizePlayerModel = Object.freeze({ APPS, RENDERERS, layout, validate, empty, renderer, libraryGroups });
+  root.EduvizePlayerModel = Object.freeze({ APPS, RENDERERS, layout, validate, empty, renderer, libraryGroups, appSegmentAllowed });
 })(typeof window === 'undefined' ? globalThis : window);

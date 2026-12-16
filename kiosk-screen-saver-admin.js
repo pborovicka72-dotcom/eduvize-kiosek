@@ -116,10 +116,15 @@
     const warning=used?'Soubor se používá v '+usage.items.length+' místech'+(places.length?': '+places.join('; ')+(usage.items.length>places.length?'…':''):'')+'. Dotčené výstupy o něj přijdou.\n\n':'';
     if(!confirm(warning+'Smazat soubor „'+doc.name+'“ ze školní knihovny? Pokud je nastavený jako aktuální spořič, spořič se vypne. Tuto akci nelze vrátit.')){status.textContent='Soubor nebyl smazán.';return;}
     await request('',{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirm:id,expectedRevision:usage.revision,...(used?{force:true,expectedUsageRevision:usage.usageRevision}:{})})});
+    const assigned=Object.values(variants).some(selected=>selected.selected===id);
     for(const selected of Object.values(variants))if(selected.selected===id)selected.selected='';
-    mode.value='off';documents=documents.filter(item=>String(item.id)!==id);options();status.textContent='Soubor byl smazán. Vypínám spořič a ukládám nastavení…';
-    try{await onChange?.({deleted:true});status.textContent='Soubor byl smazán a spořič vypnut.';}
-    catch(error){status.textContent='Soubor byl smazán a spořič vypnut v editoru, ale nastavení se nepodařilo uložit: '+(error.message||'Zkuste uložení zopakovat.');}
+    if(assigned&&mode.value!=='off')mode.value='off';
+    documents=documents.filter(item=>String(item.id)!==id);options();
+    if(assigned){
+     status.textContent='Soubor byl smazán. Ukládám vypnutý spořič…';
+     try{await onChange?.({deleted:true});status.textContent='Soubor byl smazán a spořič vypnut.';}
+     catch(error){status.textContent='Soubor byl smazán a spořič vypnut v editoru, ale nastavení se nepodařilo uložit: '+(error.message||'Zkuste uložení zopakovat.');}
+    }else status.textContent='Soubor byl smazán.';
    }catch(error){status.textContent=error.message||'Soubor se nepodařilo smazat.';}
    finally{busy=false;options();}
   }

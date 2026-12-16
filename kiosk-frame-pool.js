@@ -69,6 +69,7 @@
     frame.referrerPolicy='strict-origin-when-cross-origin';frame.setAttribute('scrolling','yes');
     frame.setAttribute('sandbox',details.sandbox||'allow-scripts allow-same-origin allow-forms');
     frame.setAttribute('allow',details.allow||'autoplay; fullscreen');
+    frame.allowFullscreen=true;
     frame.style.opacity='0';frame.style.pointerEvents='none';entry.frame=frame;
     const wrap=document.querySelector('.wrap');wrap.insertBefore(frame,document.getElementById('navigationActions'));
     const loadingStarted=Date.now();

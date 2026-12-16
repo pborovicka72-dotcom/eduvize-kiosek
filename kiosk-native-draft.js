@@ -14,7 +14,7 @@ function mediaSource(value,origin){
  if(u.protocol!=='https:')reject('Obrázek vyžaduje ověřený HTTPS zdroj.');
  return {kind:'external-image',url:u.href};
 }
-async function compile(saved,presentation,{origin,context,client,resolveExternal}){
+async function compile(saved,presentation,{origin,context,client,resolveExternal,onProgress=()=>{}}){
  if(saved?.schemaVersion!==1||!Array.isArray(saved.data?.pages))reject('Chybí uložená konfigurace kiosku.');
  const c=structuredClone(saved.data),scope=context(),unchanged=()=>{const now=context();if(now.schoolId!==scope.schoolId||now.profileId!==scope.profileId)reject('Školní profil se změnil.');};
  const saver=c.screenSaver||{},saverMode=['image','video'].includes(saver.mode)?saver.mode:'off';
@@ -36,9 +36,11 @@ async function compile(saved,presentation,{origin,context,client,resolveExternal
   for(const section of value.sections||[]){const s={};for(const k of ['title','text','imageAlt','imageFit','linkLabel'])if(Object.hasOwn(section,k))s[k]=section[k];if(section.image)s.imageSource=mediaSource(section.image,origin);if(section.link)s.linkAction=await external(new URL(section.link,origin).href);out.sections.push(s);}
   return out;
  }
+ const total=c.pages.reduce((count,page)=>count+(page.buttons||[]).length,0);let completed=0;
  for(const [pi,page]of c.pages.entries()){
   const p={id:page.id,title:page.title,subtitle:page.subtitle||'',buttons:[]};if(page.content)p.content=await content(page.content);
   for(const [bi,b]of (page.buttons||[]).entries()){
+   onProgress({current:++completed,total,label:String(b.label||'Nové tlačítko')});
    if(root.EduvizeKioskApps.draftPlaceholder(b))continue;
    if(['app','document','image','url'].includes(b.type)&&!String(b.target||'').trim())reject('U tlačítka „'+(b.label||'Nové tlačítko')+'“ chybí cíl. Doplňte ho nebo tlačítko odeberte.');
    const common={id:'p'+pi+'-b'+bi,label:b.label,icon:typeof b.icon==='string'?b.icon:''};

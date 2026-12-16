@@ -44,4 +44,4 @@ html[data-kiosk-app="kiosk"] #statusPanel>.kiosk-remote-pair{order:1}
 .remote-control-group--classes .remote-menu{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:699px){.remote-controller .remote-menu__item{font-size:11px}.remote-control-group--classes .remote-menu__item{min-height:43px;font-size:12px}}
 @media(max-width:350px){.remote-controller .remote-menu__item{font-size:10px}}
-.remote-controller.is-gesturable{touch-action:none;overscroll-behavior:none}
+.remote-controller.is-gesturable{touch-action:pan-y;overscroll-behavior:none}

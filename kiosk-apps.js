@@ -29,7 +29,9 @@
   async function currentSchoolCapabilities(){
     const auth=root.EduvizeAdminAuth;await auth?.ready;const profile=auth?.status()?.profileId;
     if(!auth?.getToken('configurations')||!/^[a-f0-9]{32}$/.test(profile||''))throw Error('Vyberte uložený školní profil.');
-    const response=await auth.fetch('/skolni-systemy/api/admin/status',{cache:'no-store',signal:AbortSignal.timeout(15000)},'configurations');
+    // The shared profile client deliberately does not allow SIS connection
+    // administration routes. Read this app's own status with the scoped token.
+    const response=await fetch('/skolni-systemy/api/admin/status',{cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(15000),headers:{Authorization:'Bearer '+auth.getToken('configurations')}});
     if(auth.status().profileId!==profile)throw Error('Profil se během načítání změnil.');
     const data=await response.json();
     if(!response.ok)throw Error(data.message||'Možnosti školního systému nejsou dostupné.');
@@ -322,8 +324,7 @@
     const current=canonicalOutput(item.appUrl);
     return choices.find(row=>row.url===current?.href)||(choices.length===1?choices[0]:null);
    }
-   if(item.target==='transport')return rows[0]||null;
-   if(item.target==='day-progress'||item.target==='school-calendar')return rows.sort(preferredOutput).at(-1)||null;
+   if(['transport','day-progress','school-calendar','holidays','weather','menu','wisdom','documents'].includes(item.target))return rows.slice().sort(preferredOutput).at(-1)||null;
    if(item.target==='school-systems')return rows.filter(row=>row.schoolSettings?.provider===schoolSystem?.provider&&row.schoolSettings?.view===(schoolSettings(item).view||schoolSystem?.view)).sort(preferredOutput).at(-1)||null;
    const current=canonicalOutput(item.appUrl);
    if(current){const found=rows.find(row=>row.url===current.href);if(found)return found;}
@@ -342,14 +343,14 @@
    // Documents have no source selector. Their published payload contains a
    // prepared media list, so its sourceKey differs from the saved draft and
    // cannot be used to match Web/NSP and Kiosk publications.
-   if(item.target==='documents'){
+   if(['transport','day-progress','school-calendar','holidays','weather','menu','wisdom','documents'].includes(item.target)){
     const kiosk=result.allItems.filter(row=>row.mode==='kiosk').sort(preferredOutput).at(-1);
     if(kiosk)return kiosk;
    }
    const current=canonicalOutput(item.appUrl);
    if(current){
     const source=result.allItems.find(row=>row.url===current.href);
-    if(source)return result.items.find(row=>row.sourceKey===source.sourceKey)||source;
+    if(source)return result.items.find(row=>row.sourceKey===source.sourceKey)||null;
    }
    return pickOutput(item,result.items,schoolSystem);
   }
@@ -375,10 +376,23 @@
    return selected;
   }
   function outputEditor(host,item,onChange){
-   if(item.type!=='app'||!Object.hasOwn(names,item.target)||['news','weather'].includes(item.target))return;
-   if(item.target==='documents'){
-    const note=document.createElement('p');note.className='edu-admin__hint kiosk-app-source-note';note.textContent='Kiosek zobrazí karty kategorií a dokumenty vybraného školního profilu.';host.append(note);return;
-   }
+   if(item.type!=='app'||!Object.hasOwn(names,item.target))return;
+   const missing=document.createElement('p');missing.className='edu-admin__hint kiosk-app-source-note';missing.setAttribute('role','status');missing.textContent='Ověřuji poslední publikovaný výstup typu Kiosek…';host.append(missing);
+   const target=item.target;
+   void outputChoices(target).then(async result=>{
+    result.check();if(!missing.isConnected||item.target!==target)return;
+    const school=target==='school-systems'?await currentSchoolSystem():null;
+    const chosen=pickPublished(item,result,school);
+    if(target==='gallery'&&!item.gallerySourceType?result.items.length>0:!!chosen){
+     if(chosen&&['transport','day-progress','school-calendar','holidays','weather','menu','wisdom','documents'].includes(target)&&item.appUrl!==chosen.url){item.appUrl=chosen.url;onChange();}
+     missing.textContent='Použije se poslední publikovaný výstup typu Kiosek.';
+     return;
+    }
+    const link=document.createElement('a');link.href=settingsPaths[target]+'?edu-profile='+encodeURIComponent(root.EduvizeAdminAuth.status().profileId);link.textContent='Otevřít nastavení '+names[target];
+    missing.replaceChildren(document.createTextNode('Publikovaný výstup typu Kiosek zatím chybí. '),link);
+   }).catch(error=>{if(missing.isConnected)missing.textContent='Stav výstupu se nepodařilo ověřit: '+error.message;});
+   if(['news','weather'].includes(item.target))return;
+   if(item.target==='documents')return;
    if(item.target==='gallery'){
     const typeLabel=document.createElement('label'),type=document.createElement('select'),sourceLabel=document.createElement('label'),source=document.createElement('select'),note=document.createElement('p');
     typeLabel.className=sourceLabel.className='edu-admin__field';typeLabel.textContent='Zdroj fotogalerie';sourceLabel.textContent='Album nebo webová galerie';
@@ -405,39 +419,6 @@
     void refresh();return;
    }
    if(item.target==='school-systems')schoolEditor(host,item,onChange);
-   const appId=item.target,label=document.createElement('label'),select=document.createElement('select'),note=document.createElement('p');
-   label.className='edu-admin__field';label.textContent='Zdroj';label.hidden=true;label.style.display='none';
-   note.className='edu-admin__hint kiosk-app-source-note';note.setAttribute('role','status');note.textContent='Načítám zdroje…';
-   select.disabled=true;label.append(select);host.append(note,label);
-   void outputChoices(appId).then(async result=>{
-    result.check();if(item.target!==appId||!note.isConnected)return;
-    const availableRows=result.items;
-    if(appId==='day-progress'||appId==='school-calendar'){
-     const chosen=pickPublished(item,result);
-     if(chosen&&item.appUrl!==chosen.url){item.appUrl=chosen.url;onChange();}
-     note.textContent=chosen?'Kiosek použije aktuální zveřejněný obsah aplikace.':'Kiosek připraví výstup z uloženého nastavení aplikace.';
-     return;
-    }
-    if(appId==='transport'){
-     const chosen=pickPublished(item,result);
-     if(chosen&&item.appUrl!==chosen.url){item.appUrl=chosen.url;onChange();}
-     note.textContent=chosen?'Jízdní řády použijí aktuální výstup aplikace.':'V Jízdních řádech zatím není publikovaný výstup.';
-     return;
-    }
-    select.replaceChildren(new Option('Vyberte zdroj…',''));
-    for(const row of availableRows)select.add(new Option(row.sourceLabel,row.url));
-    const chosen=pickPublished(item,result,appId==='school-systems'?await currentSchoolSystem():null);
-    if(item.target!==appId||!note.isConnected)return;
-    if(chosen){select.value=chosen.url;if(item.appUrl!==chosen.url){item.appUrl=chosen.url;onChange();}}
-    else if(appId==='school-systems'&&item.appUrl){delete item.appUrl;onChange();}
-    select.disabled=appId==='school-systems'||availableRows.length<2;
-    label.hidden=appId==='school-systems'||availableRows.length<2;label.style.display=label.hidden?'none':'';
-    if(appId==='school-systems')note.textContent=chosen?'Použije se výstup pro systém a obsah uložený v aplikaci Školní informační systémy.':'Pro aktuální nastavení školního systému chybí publikovaný výstup. Uložte odkaz v aplikaci Školní informační systémy.';
-    else if(availableRows.length===1)note.textContent='Zdroj aplikace je přiřazen automaticky.';
-    else if(availableRows.length)note.textContent='Vyberte zdroj, který se zobrazí v kiosku.';
-    else note.textContent=root.EduvizeKioskAutoOutputs.savedApps.includes(appId)?'Kiosek připraví výstup z uloženého nastavení aplikace.':'V aplikaci zatím není publikovaný výstup. Otevřete její administraci a uložte odkaz.';
-    select.onchange=()=>{const row=availableRows.find(entry=>entry.url===select.value);if(!row)return;item.appUrl=row.url;onChange();};
-   }).catch(error=>{if(note.isConnected)note.textContent='Zdroje se nepodařilo načíst: '+error.message;});
   }
   root.EduvizeKioskApps = Object.freeze({urls, names, schoolViews, schoolProviders, schoolSettings, setSchoolSetting, schoolEditor, outputEditor, outputChoices, galleryOutputs, resolveOutput, resolvePreviewUrl, canonicalOutput, selectApp, buttonKey, draftPlaceholder, weatherText, setWeatherText, identify, normalize, weatherStyle, setWeatherStyle, resolve:resolveForOutput, resolveForOpen, isImageViewer, imageSource, refreshUrl, version});
 })(window);

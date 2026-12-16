@@ -1,7 +1,7 @@
 
 ## Testovací a ostré nasazení
 
-- Nové funkce připravujte ve větvi a přes pull request. Změny v `main` se automaticky nasazují pouze na `https://test.skola.eduvize.cz`.
+- Nové funkce připravujte ve větvi a přes pull request. Sloučení do `main` ani GitHub Actions nepovažujte za vydání na TEST. Aktuální ruční postup je v `pborovicka72-dotcom/eduvize-admin/deployment/README.md` a `deployment/forward_release/README.md` téhož repozitáře. Před nasazením ověřte přes oprávněné SSH skutečný cíl `/srv/eduvize-test/current`, připravte izolovaného kandidáta a po aktivaci zkontrolujte běžící služby a veřejné odkazy. Lokální SSH přístup vlastníka není automaticky dostupný v novém cloudovém chatu.
 - Ostrý provoz `https://skola.eduvize.cz` smí přejít pouze na aktuální úspěšně otestované vydání přes workflow `eduvize-styly/.github/workflows/eduvize-production.yml`.
 - Schválení prostředí `production` provádí vlastník projektu. AI agent za něj nekliká na Approve and deploy, neobchází schvalování a neposílá přímé změny na produkční server. Příprava testu není schválení ostrého vydání.
 - Nikdy nekopírujte produkční data, Microsoft/OneDrive tokeny, SMTP/CRM údaje ani produkční klíče do testu. Test používá samostatné přístupy.

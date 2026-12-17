@@ -43,16 +43,17 @@ const parent = { postMessage() {} };
 const id = n => n.toString(16).padStart(32, '0');
 const config = { orientation: 'landscape', layoutId: 1, segments: [{ id: 1,
   entries: [{ appId: 'wisdom', outputId: id(1), seconds: 5 },
-    { appId: 'wisdom', outputId: id(2), seconds: 5 }] }] };
+    { appId: 'menu', outputId: id(2), seconds: 5 }] }] };
 const root = {
   parent, location: { href: 'https://test.local/player.html?preview=1', origin: 'https://test.local' },
-  EduvizePlayerModel: { APPS: { wisdom: 'Moudrost dne' }, validate: value => value,
+  EduvizePlayerModel: { APPS: { wisdom: 'Moudrost dne', menu: 'Jídelníček' }, validate: value => value,
     layout: () => [{ id: 1, x: 0, y: 0, width: 3840, height: 2160,
       canvasWidth: 3840, canvasHeight: 2160 }],
     renderer: (_, outputId) => 'https://test.local/output/' + outputId },
   EduvizePageTiming: { load: async () => {}, extra: () => 0 },
-  EduvizeOutputClient: { create: () => ({ getPublicOutput: async () =>
-    ({ appId: 'wisdom', presentation: { mode: 'web', interaction: 'display' } }) }) },
+  EduvizeOutputClient: { create: () => ({ getPublicOutput: async outputId =>
+    ({ appId: outputId === id(2) ? 'menu' : 'wisdom',
+      presentation: { mode: 'web', interaction: 'display' } }) }) },
   addEventListener(type, callback) { listeners.set(type, callback); },
   requestAnimationFrame(callback) { queueMicrotask(callback); },
   setTimeout, clearTimeout,
@@ -81,10 +82,12 @@ await delay(5);
 assert.equal(frames[0].classList.contains('player-frame--loading'), false);
 await delay(5);
 assert.equal(frames.length, 2, 'following output should be preloaded');
-await delay(45);
-assert.equal(frames[0].isConnected, true, 'old content must remain while next data is pending');
-assert.equal(frames[1].classList.contains('player-frame--loading'), true);
 frames[1].contentDocument.documentElement.dataset.eduOutputContentReady = '1';
+observers.forEach(item => item.callback());
+await delay(45);
+assert.equal(frames[0].isConnected, true, 'old content must remain while menu data is pending');
+assert.equal(frames[1].classList.contains('player-frame--loading'), true);
+frames[1].contentDocument.documentElement.dataset.menuPublicReady = 'ready';
 observers.forEach(item => item.callback());
 await delay(5);
 assert.equal(frames[1].classList.contains('player-frame--loading'), false);

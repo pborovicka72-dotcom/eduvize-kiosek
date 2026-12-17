@@ -38,7 +38,27 @@
     $('existing').disabled = busy;
     for (const id of ['new', 'rename', 'duplicate', 'delete']) $(id).disabled = busy || id !== 'new' && !outputId;
     $('print-label').hidden = !outputId || $('open').hidden;
-    if (!$('print-label').hidden) $('print-label').href = 'player-label.html?screen=' + encodeURIComponent(outputId);
+  }
+  function screenActionDialog(action, name) {
+    const dialog = $('player-screen-dialog'), input = $('player-screen-dialog-name');
+    const deleting = action === 'delete';
+    $('player-screen-dialog-title').textContent = deleting ? 'Smazat obrazovku' : action === 'duplicate' ? 'Duplikovat obrazovku' : 'Přejmenovat obrazovku';
+    $('player-screen-dialog-message').textContent = deleting
+      ? 'Obrazovka „' + name + '“ bude trvale smazána. Její veřejný odkaz přestane fungovat a přiřazený panel může ztratit obsah.'
+      : action === 'duplicate' ? 'Kopie se vytvoří jako samostatná publikovaná obrazovka. Přiřazení k panelům se nezmění.'
+        : 'Nový název se zobrazí v seznamu uložených obrazovek.';
+    $('player-screen-dialog-name-field').hidden = deleting;
+    input.required = !deleting;
+    input.setCustomValidity('');
+    input.value = action === 'duplicate' ? ('Kopie – ' + name).slice(0, 120) : name;
+    $('player-screen-dialog-confirm').textContent = deleting ? 'Trvale smazat' : action === 'duplicate' ? 'Vytvořit kopii' : 'Uložit název';
+    dialog.returnValue = 'cancel';
+    return new Promise(resolve => {
+      dialog.addEventListener('close', () => resolve(dialog.returnValue === 'confirm' ? deleting ? true : input.value.trim() : null), { once: true });
+      dialog.showModal();
+      if (!deleting) input.select();
+      else $('player-screen-dialog-cancel').focus();
+    });
   }
   function selectSaved(id, name) {
     savedNames.set(id, name || 'Přehrávač');
@@ -537,9 +557,8 @@
   async function renameSaved() {
     if (!outputId || busy) return;
     const id = outputId;
-    const proposed = prompt('Název uložené obrazovky', savedNames.get(id) || 'Přehrávač');
-    if (proposed === null) return;
-    const name = proposed.trim();
+    const name = await screenActionDialog('rename', savedNames.get(id) || 'Přehrávač');
+    if (name === null || id !== outputId) return;
     if (!name || name.length > 120) { note('Název musí mít 1–120 znaků.', true); return; }
     try {
       guard(); busy = true; $('publish').disabled = true; savedActions();
@@ -554,9 +573,8 @@
   async function duplicateSaved() {
     if (!outputId || busy) return;
     const original = outputId;
-    const proposed = prompt('Název kopie obrazovky', 'Kopie – ' + (savedNames.get(original) || 'Přehrávač'));
-    if (proposed === null) return;
-    const name = proposed.trim();
+    const name = await screenActionDialog('duplicate', savedNames.get(original) || 'Přehrávač');
+    if (name === null || original !== outputId) return;
     if (!name || name.length > 120) { note('Název musí mít 1–120 znaků.', true); return; }
     let copyId = '';
     try {
@@ -585,7 +603,7 @@
   async function deleteSaved() {
     if (!outputId || busy) return;
     const id = outputId;
-    if (!confirm('Skutečně smazat obrazovku „' + (savedNames.get(id) || 'Přehrávač') + '“? Publikovaný odkaz přestane fungovat a přiřazená obrazovka může ztratit obsah. Tuto akci nelze vrátit.')) return;
+    if (!await screenActionDialog('delete', savedNames.get(id) || 'Přehrávač') || id !== outputId) return;
     try {
       guard(); busy = true; $('publish').disabled = true; savedActions();
       const current = await client.getOutput(id); guard();
@@ -669,6 +687,21 @@
     try { guard(); const link = await client.getOutputLink(outputId); guard(); await navigator.clipboard.writeText(link.url); note('Odkaz Přehrávače byl zkopírován.'); }
     catch (error) { note('Odkaz se nepodařilo zkopírovat: ' + error.message); }
   };
+  $('print-label').onclick = () => {
+    if (!ID.test(outputId) || $('print-label').hidden) return;
+    $('player-label-frame').src = 'player-label.html?screen=' + encodeURIComponent(outputId);
+    $('player-label-dialog').showModal();
+  };
+  $('player-label-close').onclick = () => $('player-label-dialog').close();
+  $('player-screen-dialog-form').onsubmit = event => {
+    event.preventDefault();
+    const input = $('player-screen-dialog-name');
+    if (!input.parentElement.hidden && !input.value.trim()) { input.setCustomValidity('Zadejte název obrazovky.'); input.reportValidity(); return; }
+    input.setCustomValidity('');
+    $('player-screen-dialog').close('confirm');
+  };
+  $('player-screen-dialog-name').oninput = () => $('player-screen-dialog-name').setCustomValidity('');
+  $('player-screen-dialog-cancel').onclick = () => $('player-screen-dialog').close('cancel');
   root.addEventListener('message', event => { if (event.origin === location.origin && event.source === $('preview').contentWindow && event.data?.type === 'eduvize-player-preview-ready') preview(true); });
   root.EduvizeProfileBeforeSwitch = async () => !dirty() || confirm('Přepnout profil? Neuložené změny Přehrávače se ztratí.');
   root.addEventListener('eduvize-profile-selected', () => { if (profileId && auth.status().profileId !== profileId) location.reload(); });

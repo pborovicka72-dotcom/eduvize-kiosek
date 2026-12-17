@@ -6,9 +6,9 @@ const root = { EduvizeNSPLayouts: { layouts: { landscape: { 1: [[3840, 2160]] } 
 vm.runInNewContext(fs.readFileSync(new URL('../player-model.js', import.meta.url), 'utf8'), { window: root, URL });
 const { libraryGroups } = root.EduvizePlayerModel;
 const id = n => n.toString(16).padStart(32, '0');
-function item(n, appId, sourceName, segmentId, publishedAt, mode = 'nsp', label = '') {
+function item(n, appId, sourceName, segmentId, publishedAt, mode = 'nsp', label = '', interaction = 'display') {
   return { id: id(n), appId, sourceName, label, publishedAt, publishedRevision: n,
-    presentation: { mode, geometry: { registryId: 'nsp-4k', orientation: 'landscape', layoutId: 2, segmentId } } };
+    presentation: { mode, interaction, geometry: { registryId: 'nsp-4k', orientation: 'landscape', layoutId: 2, segmentId } } };
 }
 const groups = libraryGroups([
   item(1, 'news', 'Zdroj A', 2, '2026-01-01T00:00:00Z'),
@@ -20,10 +20,11 @@ const groups = libraryGroups([
   item(7, 'news', 'Zdroj A', 2, '2026-03-01T00:00:00Z', 'web'),
   item(8, 'menu', 'Jídelna A', 2, '2026-01-01T00:00:00Z', 'nsp', 'Obrazovka'),
   item(9, 'menu', 'Jídelna B', 2, '2026-01-01T00:00:00Z', 'nsp', 'Obrazovka'),
+  item(10, 'news', 'Zdroj A', 2, '2026-01-15T00:00:00Z', 'nsp', '', 'interactive'),
 ]);
 assert.equal(groups.length, 6);
 const news = groups.find(group => group.name === 'Zdroj A');
-assert.deepEqual(Array.from(news.links, link => link.id), [id(2), id(3)]);
-assert.equal(news.members.length, 3);
+assert.deepEqual(Array.from(news.links, link => link.id), [id(2), id(10), id(3)]);
+assert.equal(news.members.length, 4);
 assert.deepEqual(Array.from(groups.filter(group => group.appId === 'weather'), group => group.name), ['Meteostanice', 'Počasí']);
 assert.deepEqual(Array.from(groups.filter(group => group.appId === 'menu'), group => group.name), ['Jídelna A', 'Jídelna B']);

@@ -9,8 +9,48 @@
   const preview = new URL(location.href).searchParams.get('preview') === '1' && root.parent !== root;
   const client = root.EduvizeOutputClient.create({ origin: location.origin });
   let revision = 0, players = [], currentConfig = null, stopped = false;
+  let interactionIdleSeconds = 30;
+  async function loadInteractionIdle() {
+    try {
+      const response = await fetch('/api/design-system/pagination', { cache: 'no-store', signal: AbortSignal.timeout(3000) });
+      if (!response.ok) return;
+      const value = (await response.json()).interactionIdleSeconds;
+      if (Number.isInteger(value) && value >= 5 && value <= 3600) interactionIdleSeconds = value;
+    } catch (_) { /* Keep the safe default during a temporary outage. */ }
+  }
   function report(message) { status.textContent = message; status.hidden = !message; }
-  function discard(frame) { frame?._surfaceObserver?.disconnect(); frame?.remove(); }
+  function discard(frame) { frame?._cancelLoad?.(); frame?._surfaceObserver?.disconnect(); frame?._activityObservers?.forEach(observer => observer.disconnect()); frame?.remove(); }
+  function watchActivity(frame, onActivity) {
+    try {
+      const observed = new WeakSet();
+      const observedFrames = new WeakSet();
+      const observers = [];
+      const attach = doc => {
+        if (!doc) return;
+        if (!observed.has(doc)) {
+          observed.add(doc);
+          for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart'])
+            doc.addEventListener(type, onActivity, { capture: true, passive: true });
+          const observer = new MutationObserver(() => attach(doc));
+          observer.observe(doc.documentElement, { childList: true, subtree: true });
+          observers.push(observer);
+        }
+        for (const child of doc.querySelectorAll('iframe')) {
+          try {
+            attach(child.contentDocument);
+            if (!observedFrames.has(child)) {
+              observedFrames.add(child);
+              child.addEventListener('load', () => attach(child.contentDocument));
+            }
+          }
+          catch (_) { /* A third-party frame cannot be inspected. */ }
+        }
+      };
+      const doc = frame.contentDocument;
+      attach(doc);
+      frame._activityObservers = observers;
+    } catch (_) { /* Rotation still works if an output blocks activity observation. */ }
+  }
   function visibleSurface(frame) {
     try {
       const doc = frame.contentDocument;
@@ -28,8 +68,9 @@
     const bleed = Math.ceil(2 / scale);
     box.style.width = width + bleed + 'px';
     box.style.height = height + bleed + 'px';
-    const frame = box.querySelector('iframe.player-frame');
-    if (frame) frame.style.transform = 'scale(' + (width + bleed) / width + ',' + (height + bleed) / height + ')';
+    box.querySelectorAll('iframe.player-frame').forEach(frame => {
+      frame.style.transform = 'scale(' + (width + bleed) / width + ',' + (height + bleed) / height + ')';
+    });
   }
   function size() {
     if (!currentConfig) return;
@@ -62,68 +103,142 @@
     fitSegment(box, Math.min(innerWidth / geometry.canvasWidth, innerHeight / geometry.canvasHeight));
     if (!segment.entries.length) { box.textContent = 'Segment ' + segment.id + ' · Přidejte výstup'; box.classList.add('player-segment--empty'); return { stop() { box.replaceChildren(); } }; }
     let index = -1, timer = 0, active = null, cancelled = false, epoch = 0, firstPage = true;
+    const prepared = new Map();
     const schedule = (fn, ms) => { clearTimeout(timer); timer = setTimeout(fn, ms); };
+    async function verified(entry) {
+      const child = await client.getPublicOutput(entry.outputId);
+      const g = child.presentation?.geometry;
+      const compatible = child.presentation?.mode === 'web' ||
+        (child.presentation?.mode === 'nsp' && g?.registryId === 'nsp-4k' &&
+         g.orientation === currentConfig.orientation &&
+         g.layoutId === currentConfig.layoutId && g.segmentId === segment.id);
+      if (child.appId !== entry.appId || !compatible) throw Error('Výstup neodpovídá segmentu.');
+      return child.presentation;
+    }
+    function frameFor(entry) {
+      const frame = document.createElement('iframe');
+      frame.className = 'player-frame player-frame--loading';
+      frame.dataset.outputId = entry.outputId;
+      frame.style.width = geometry.width + 'px';
+      frame.style.height = geometry.height + 'px';
+      frame.title = model.APPS[entry.appId];
+      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
+      frame.setAttribute('allow', 'autoplay');
+      frame.setAttribute('referrerpolicy', 'no-referrer');
+      const loaded = new Promise((resolve, reject) => {
+        let readinessObserver, settled = false;
+        const contentReady = doc => {
+          const html = doc.documentElement;
+          if (html.dataset.eduOutputContentReady !== '1') return false;
+          // A few adapters start their live-data read in onReady. Their own
+          // visual readiness must also finish before the frame can be shown.
+          if (entry.appId === 'menu') return html.dataset.menuPublicReady === 'ready';
+          if (entry.appId === 'news') return !html.hasAttribute('data-news-pending') &&
+            !doc.getElementById('news-stage')?.hidden;
+          if (entry.appId === 'documents') return html.dataset.eduOutputReady === 'true' &&
+            !doc.getElementById('documentLoading')?.getClientRects().length;
+          if (entry.appId === 'transport') return !!doc.getElementById('rows');
+          if (entry.appId === 'school-systems') return html.dataset.eduOutputReady === 'true';
+          return true;
+        };
+        const finish = (error) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(watchdog);
+          readinessObserver?.disconnect();
+          if (error) reject(error);
+          else root.requestAnimationFrame(() => root.requestAnimationFrame(() => resolve(frame)));
+        };
+        const watchdog = setTimeout(() => finish(Error('Načítání výstupu trvá příliš dlouho.')), 20000);
+        frame._cancelLoad = () => finish(Error('Načítání výstupu bylo zastaveno.'));
+        frame.onload = () => {
+          try { if (frame.contentWindow.location.href === 'about:blank') return; } catch (_) { /* Renderer may deny DOM access. */ }
+          try {
+            const html = frame.contentDocument?.documentElement;
+            if (!html) throw Error('Výstup nemá dostupný dokument.');
+            if (contentReady(frame.contentDocument)) { finish(); return; }
+            readinessObserver = new MutationObserver(() => {
+              if (contentReady(frame.contentDocument)) finish();
+            });
+            readinessObserver.observe(html, { attributes: true, childList: true, subtree: true });
+          } catch (error) { finish(error); }
+        };
+        frame.onerror = () => finish(Error('Výstup se nenačetl.'));
+      });
+      box.append(frame);
+      frame.src = model.renderer(entry.appId, entry.outputId);
+      fitSegment(box, Math.min(innerWidth / geometry.canvasWidth, innerHeight / geometry.canvasHeight));
+      return { frame, loaded };
+    }
+    function prepare(nextIndex) {
+      if (cancelled || segment.entries.length < 2 || prepared.has(nextIndex)) return;
+      const entry = segment.entries[nextIndex];
+      const pending = { frame: null, loaded: null };
+      prepared.set(nextIndex, pending);
+      pending.loaded = verified(entry).then(() => {
+        if (cancelled || prepared.get(nextIndex) !== pending) return null;
+        const result = frameFor(entry); pending.frame = result.frame;
+        return result.loaded;
+      }).catch(() => {
+        if (prepared.get(nextIndex) === pending) prepared.delete(nextIndex);
+        discard(pending.frame);
+        return null;
+      });
+    }
+    function syncFrameSurface(frame) {
+      const syncSurface = () => {
+        if (frame.isConnected) box.style.setProperty('--player-surface', visibleSurface(frame));
+      };
+      syncSurface();
+      try {
+        const childRoot = frame.contentDocument?.documentElement;
+        if (childRoot) {
+          let scheduled = false;
+          const observer = new MutationObserver(() => {
+            if (scheduled) return;
+            scheduled = true;
+            root.requestAnimationFrame(() => { scheduled = false; syncSurface(); });
+          });
+          observer.observe(childRoot, { attributes: true, subtree: true, attributeFilter: ['style', 'class', 'hidden', 'data-output-mode'] });
+          frame._surfaceObserver = observer;
+        }
+      } catch (_) { /* The output remains visible without theme observation. */ }
+    }
     async function show(nextIndex) {
       if (cancelled) return;
       const ticket = ++epoch, entry = segment.entries[nextIndex];
       try {
-        const child = await client.getPublicOutput(entry.outputId);
+        // Validate again at display time: a prepared output may have been revoked.
+        const presentation = await verified(entry);
         if (cancelled || ticket !== epoch) return;
-        const g = child.presentation?.geometry;
-        const compatible = child.presentation?.mode === 'web' ||
-          (child.presentation?.mode === 'nsp' && g?.registryId === 'nsp-4k' &&
-           g.orientation === currentConfig.orientation &&
-           g.layoutId === currentConfig.layoutId && g.segmentId === segment.id);
-        if (child.appId !== entry.appId || !compatible)
-          throw Error('Výstup neodpovídá segmentu.');
-        const frame = document.createElement('iframe');
-        frame.className = 'player-frame player-frame--loading';
-        frame.dataset.outputId = entry.outputId;
-        frame.style.width = geometry.width + 'px';
-        frame.style.height = geometry.height + 'px';
-        frame.title = model.APPS[entry.appId];
-        frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
-        frame.setAttribute('allow', 'autoplay');
-        frame.setAttribute('referrerpolicy', 'no-referrer');
-        let settled = false;
-        const fail = () => { if (settled || cancelled || ticket !== epoch) return; settled = true; discard(frame); schedule(() => show(segment.entries.length > 1 ? (nextIndex + 1) % segment.entries.length : nextIndex), 10000); };
-        const watchdog = setTimeout(fail, 20000);
-        frame.onload = () => {
-          if (settled || cancelled || ticket !== epoch) { discard(frame); return; }
-          try { if (frame.contentWindow.location.href === 'about:blank') return; } catch (_) { /* The renderer can still load without DOM access. */ }
-          settled = true; clearTimeout(watchdog);
-          // The iframe's antialiased edge must blend into the same surface as
-          // its application, including when the active profile changes color.
-          const syncSurface = () => {
-            if (frame.isConnected) box.style.setProperty('--player-surface', visibleSurface(frame));
-          };
-          syncSurface();
-          try {
-            const childRoot = frame.contentDocument?.documentElement;
-            if (childRoot) {
-              let scheduled = false;
-              const observer = new MutationObserver(() => {
-                if (scheduled) return;
-                scheduled = true;
-                root.requestAnimationFrame(() => { scheduled = false; syncSurface(); });
-              });
-              observer.observe(childRoot, { attributes: true, subtree: true, attributeFilter: ['style', 'class', 'hidden', 'data-output-mode'] });
-              frame._surfaceObserver = observer;
-            }
-          } catch (_) { /* The output remains visible without theme observation. */ }
-          frame.classList.remove('player-frame--loading');
-          if (active && active !== frame) discard(active);
-          active = frame; index = nextIndex;
-          schedule(() => show((index + 1) % segment.entries.length),
-            (Math.max(entry.seconds, segment.entries.length === 1 ? 60 : 5) + (firstPage ? root.EduvizePageTiming.extra() : 0)) * 1000);
-          firstPage = false;
-        };
-        frame.onerror = () => { clearTimeout(watchdog); fail(); };
-        frame.src = model.renderer(entry.appId, entry.outputId);
-        box.append(frame);
-        fitSegment(box, Math.min(innerWidth / geometry.canvasWidth, innerHeight / geometry.canvasHeight));
+        let pending = prepared.get(nextIndex);
+        if (!pending) {
+          const result = frameFor(entry);
+          pending = { frame: result.frame, loaded: result.loaded };
+        }
+        const frame = await pending.loaded;
+        if (!frame) throw Error('Připravený výstup se nenačetl.');
+        if (cancelled || ticket !== epoch) { if (!prepared.has(nextIndex)) discard(frame); return; }
+        prepared.delete(nextIndex);
+        // The next frame is already laid out and loaded while the old one is visible.
+        syncFrameSurface(frame);
+        frame.dataset.interactive = String(presentation?.interaction === 'interactive');
+        frame.classList.remove('player-frame--loading');
+        const previous = active;
+        active = frame; index = nextIndex;
+        if (previous && previous !== frame) discard(previous);
+        const following = (index + 1) % segment.entries.length;
+        prepare(following);
+        schedule(() => show(following),
+          (Math.max(entry.seconds, segment.entries.length === 1 ? 60 : 5) + (firstPage ? root.EduvizePageTiming.extra() : 0)) * 1000);
+        if (presentation?.interaction === 'interactive') watchActivity(frame, () => {
+          if (!cancelled && active === frame) schedule(() => show(following), interactionIdleSeconds * 1000);
+        });
+        firstPage = false;
       } catch (error) {
         if (!cancelled && ticket === epoch) {
+          const failed = prepared.get(nextIndex);
+          if (failed) { prepared.delete(nextIndex); discard(failed.frame); }
           if ([401, 403, 404, 410].includes(error?.status) && active?.dataset.outputId === entry.outputId) {
             discard(active); active = null;
           }
@@ -169,6 +284,8 @@
     root.parent.postMessage({ type: 'eduvize-player-preview-ready' }, location.origin);
   }
   const polling = preview ? null : setInterval(refresh, 30000);
-  root.addEventListener('pagehide', () => { stopped = true; clearInterval(polling); stop(); }, { once: true });
+  void loadInteractionIdle();
+  const idlePolling = setInterval(loadInteractionIdle, 30000);
+  root.addEventListener('pagehide', () => { stopped = true; clearInterval(polling); clearInterval(idlePolling); stop(); }, { once: true });
   if (!preview) refresh();
 })(window);

@@ -10,13 +10,14 @@
   const $ = id => document.getElementById(id);
   const ID = /^[a-f0-9]{32}$/;
   let config = model.empty(), catalog = [], profileId = '', schoolId = '', outputId = '', busy = false, loadEpoch = 0;
+  const savedNames = new Map();
   let selectedItem = null, dragging = null, baseline = JSON.stringify(config), lastPreview = '';
-  let initializing = false, initialized = false;
+  let initializing = false, initialized = false, catalogLoadedAt = 0;
   let catalogState = 'loading', catalogMessage = 'Načítám publikované výstupy…';
   let groups = [];
   const APP_SETTINGS = {
     news: '/aktuality/config', documents: '/config', menu: '/jidelnicek/config.html',
-    gallery: '/eduvize-styly/fotogalerie/config.html', transport: '/eduvize-jizdni-rady/config.html',
+    gallery: '/eduvize-fotogalerie/config.html', transport: '/eduvize-jizdni-rady/config.html',
     wisdom: '/eduvize-moudrost-dne/config.html', weather: '/pocasi/config',
     'day-progress': '/prubeh-dne/config.html', 'school-calendar': '/eduvize-skolni-kalendar/config.html',
     'school-systems': '/skolni-systemy/config.html', holidays: '/eduvize-svatky/config.html'
@@ -30,6 +31,20 @@
       throw Error('Školní profil nebo přihlášení se změnily. Obnovte stránku.');
   }
   function option(value, label) { const el = document.createElement('option'); el.value = value; el.textContent = label; return el; }
+  function playerDraft(payload) { return { schemaVersion: 1, payloadVersion: 1,
+    presentation: { mode: 'web', geometry: null, interaction: 'display', kioskLayout: null }, payload }; }
+  function savedLabel(id, name) { return (name || 'Přehrávač') + ' · ' + id.slice(0, 8); }
+  function savedActions() {
+    $('existing').disabled = busy;
+    for (const id of ['new', 'rename', 'duplicate', 'delete']) $(id).disabled = busy || id !== 'new' && !outputId;
+  }
+  function selectSaved(id, name) {
+    savedNames.set(id, name || 'Přehrávač');
+    let item = [...$('existing').options].find(option => option.value === id);
+    if (!item) { item = option(id, ''); $('existing').append(item); }
+    item.textContent = savedLabel(id, savedNames.get(id)); $('existing').value = id;
+    savedActions();
+  }
   function button(label, action, disabled = false) {
     const el = document.createElement('button'); el.type = 'button'; el.textContent = label; el.disabled = disabled; el.onclick = action; return el;
   }
@@ -59,12 +74,18 @@
     const link = document.createElement('a');
     link.href = settingsUrl(appId, segmentId);
     link.textContent = label;
-    // The administration normalizes target=_blank to _self. Navigate the full
-    // document so the destination app also replaces the Player header and icon.
     link.addEventListener('click', event => {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
-      location.assign(link.href);
+      try {
+        if (root.parent !== root && root.top.location.origin === location.origin &&
+            root.top.location.pathname === '/eduvize-styly/aplikace.html') {
+          root.top.postMessage({ type: 'eduvize-open-application-editor', appPath: new URL(link.href).pathname,
+            segment: segmentId ? { orientation: config.orientation, style: config.layoutId, block: segmentId } : null }, location.origin);
+          return;
+        }
+      } catch (_) { /* A standalone editor still has its own complete page. */ }
+      root.top.location.assign(link.href);
     });
     return link;
   }
@@ -106,12 +127,14 @@
     note(moves.length ? 'Šablona byla změněna a obsah převeden do vhodných segmentů.' :
       'Šablona byla změněna. Obsah ve stejných segmentech zůstal zachován.');
   }
-  function miniShape(host, orientation, layoutId) {
+  function miniShape(host, orientation, layoutId, selectedSegment = 0) {
     const geometry = model.layout(orientation, Number(layoutId));
     host.dataset.orientation = orientation;
     for (const rect of geometry) {
-      const shape = document.createElement('span'); shape.className = 'player-segment-shape';
+      const shape = document.createElement('span');
+      shape.className = host.classList.contains('edu-link-segment') ? 'edu-link-segment__cell' : 'player-segment-shape';
       shape.textContent = String(rect.id);
+      shape.classList.toggle('is-selected', rect.id === Number(selectedSegment));
       shape.style.left = rect.x / rect.canvasWidth * 100 + '%';
       shape.style.top = rect.y / rect.canvasHeight * 100 + '%';
       shape.style.width = rect.width / rect.canvasWidth * 100 + '%';
@@ -145,6 +168,26 @@
     const group = groups.find(value => value.key === data.key);
     return group?.links.find(item => compatible(item, segmentId)) || null;
   }
+  function chooseInteraction(items) {
+    return new Promise(resolve => {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'player-choice-dialog';
+      const title = document.createElement('h2'); title.textContent = 'Kterou verzi vložit?';
+      const hint = document.createElement('p'); hint.textContent = 'Pro tento segment jsou publikované obě verze.';
+      const actions = document.createElement('div'); actions.className = 'player-choice-actions';
+      for (const interaction of ['display', 'interactive']) {
+        const item = items.find(value => value.presentation.interaction === interaction);
+        if (!item) continue;
+        const choice = document.createElement('button'); choice.type = 'button';
+        choice.textContent = interaction === 'interactive' ? 'Interaktivní' : 'Pouze zobrazování';
+        choice.onclick = () => { resolve(item); dialog.close(); };
+        actions.append(choice);
+      }
+      dialog.append(title, hint, actions);
+      dialog.onclose = () => { resolve(null); dialog.remove(); };
+      document.body.append(dialog); dialog.showModal();
+    });
+  }
   function canPlace(data, segmentId) {
     const target = config.segments[segmentId - 1];
     if (!target) return false;
@@ -158,7 +201,7 @@
     if (data.kind !== 'group') return canPlace(data, segmentId);
     return sourceAllowed(groups.find(group => group.key === data.key), segmentId);
   }
-  function place(data, segmentId, at = null) {
+  async function place(data, segmentId, at = null) {
     if (!canPlace(data, segmentId)) {
       const source = groups.find(value => value.key === data?.key);
       const message = source && sourceAllowed(source, segmentId) ?
@@ -177,7 +220,10 @@
     let index = at === null ? (data.kind === 'entry' ? target.entries.length : 0) : at;
     let entry;
     if (data.kind === 'catalog' || data.kind === 'group') {
-      const item = itemForDrop(data, segmentId);
+      const variants = data.kind === 'group' ? groups.find(group => group.key === data.key)?.links.filter(item => compatible(item, segmentId)) || [] : [];
+      const item = new Set(variants.map(value => value.presentation.interaction)).size > 1 ?
+        await chooseInteraction(variants) : itemForDrop(data, segmentId);
+      if (!item || !compatible(item, segmentId) || target.entries.length >= 20) return;
       entry = { appId: item.appId, outputId: item.id, seconds: 30 };
     } else if (data.kind === 'entry') {
       const source = config.segments[data.segmentId - 1];
@@ -260,6 +306,7 @@
         card.dataset.sourceKey = source.key; card.open = expanded.has(source.key);
         card.classList.toggle('is-incompatible', !ready);
         const head = document.createElement('summary'); head.className = 'player-source-heading';
+        head.title = 'Přetažení celé karty vloží nejnovější vhodný odkaz. Konkrétní variantu vyberte po rozbalení.';
         head.draggable = ready;
         head.ondragstart = event => dragStart(event, data);
         card.ondragend = () => { dragging = null; card.classList.remove('is-dragging'); };
@@ -271,29 +318,47 @@
         const links = document.createElement('div'); links.className = 'player-available-links';
         for (const item of source.links) {
           const line = document.createElement('div'); line.className = 'player-available-link';
+          const linkData = { kind: 'catalog', id: item.id };
+          line.draggable = true;
+          line.ondragstart = event => dragStart(event, linkData);
+          line.ondragend = () => { dragging = null; line.classList.remove('is-dragging'); };
           const description = document.createElement('div'); description.className = 'player-link-meta';
           const g = item.presentation.geometry;
-          const preview = document.createElement('span'); preview.className = 'player-link-preview';
-          const previewShape = document.createElement('span'); previewShape.className = 'player-link-shape';
-          miniShape(previewShape, g.orientation, g.layoutId);
-          previewShape.querySelectorAll('.player-segment-shape').forEach(shape => shape.classList.toggle('is-selected', Number(shape.textContent) === g.segmentId));
+          const preview = document.createElement('span'); preview.className = 'player-link-preview edu-link-preview';
+          preview.dataset.orientation = g.orientation;
+          const previewShape = document.createElement('span'); previewShape.className = 'edu-link-segment';
+          previewShape.style.aspectRatio = g.orientation === 'portrait' ? '2160 / 3840' : '3840 / 2160';
+          miniShape(previewShape, g.orientation, g.layoutId, g.segmentId);
           const interaction = item.presentation.interaction === 'interactive';
           const interactionLabel = interaction ? 'Interaktivní' : 'Pouze zobrazování';
           previewShape.setAttribute('role', 'img');
           previewShape.setAttribute('aria-label', (g.orientation === 'portrait' ? 'Na výšku' : 'Na šířku') +
             ', styl ' + g.layoutId + ', segment ' + g.segmentId);
-          const interactionIcon = document.createElement('span'); interactionIcon.className = 'player-link-interaction';
+          const orientationIcon = document.createElement('span'); orientationIcon.className = 'edu-link-orientation';
+          orientationIcon.title = g.orientation === 'portrait' ? 'Na výšku' : 'Na šířku';
+          orientationIcon.setAttribute('aria-label', orientationIcon.title);
+          orientationIcon.innerHTML = g.orientation === 'portrait' ?
+            '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7" y="3" width="10" height="18" rx="1.5"/></svg>' :
+            '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="7" width="18" height="10" rx="1.5"/></svg>';
+          const interactionIcon = document.createElement('span'); interactionIcon.className = 'edu-link-interaction';
           interactionIcon.dataset.interaction = interaction ? 'interactive' : 'display';
           interactionIcon.title = interactionLabel; interactionIcon.setAttribute('aria-label', interactionLabel);
-          interactionIcon.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="' +
-            (interaction ? 'M9 12V5a2 2 0 0 1 4 0v5l2-1 5 3v5l-3 4h-6l-6-7a2 2 0 0 1 3-2l1 1M3 5H1M5 2V0M2 9l-2 1' :
-              'M3 4h18v13H3zM8 21h8M12 17v4') + '"/></svg>';
-          preview.append(previewShape, interactionIcon);
-          const caption = document.createElement('small'); caption.textContent = 'Styl ' + g.layoutId;
+          interactionIcon.innerHTML = interaction ?
+            '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12V5a2 2 0 0 1 4 0v5l2-1 5 3v5l-3 4h-6l-6-7a2 2 0 0 1 3-2l1 1M3 5H1M5 2V0M2 9l-2 1"/></svg>' :
+            '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v13H3zM8 21h8M12 17v4"/></svg>';
+          preview.append(previewShape, orientationIcon, interactionIcon);
+          const caption = document.createElement('span'); caption.className = 'player-link-caption';
+          const linkName = (item.label || item.sourceName || '').replace(/^Newline Signage Pro\s*[-–]\s*/i, '').trim();
+          if (linkName && linkName !== source.name) {
+            const distinct = document.createElement('small'); distinct.textContent = linkName; caption.append(distinct);
+          }
+          const size = model.layout(g.orientation, Number(g.layoutId))[Number(g.segmentId) - 1];
+          for (const fact of [g.orientation === 'portrait' ? 'Na výšku' : 'Na šířku',
+            'Styl ' + g.layoutId, size.width + ' × ' + size.height + ' px', interactionLabel]) {
+            const line = document.createElement('small'); line.textContent = fact; caption.append(line);
+          }
           description.append(preview, caption);
-          const link = document.createElement('a'); link.href = '/o/' + item.id;
-          link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Otevřít ↗';
-          line.append(description, link); links.append(line);
+          line.append(description, touchGrip(linkData)); links.append(line);
         }
         const actions = document.createElement('div'); actions.className = 'player-source-actions';
         const create = settingsLink(appId, null, 'Vytvořit další výstup →');
@@ -315,10 +380,9 @@
         outputCount(segment.entries.length));
       box.style.left = rect.x / rect.canvasWidth * 100 + '%'; box.style.top = rect.y / rect.canvasHeight * 100 + '%';
       box.style.width = rect.width / rect.canvasWidth * 100 + '%'; box.style.height = rect.height / rect.canvasHeight * 100 + '%';
-      const number = document.createElement('strong'); number.textContent = 'Segment ' + rect.id;
-      const info = document.createElement('small'); info.textContent = segment.entries.length ?
-        outputCount(segment.entries.length) : 'Přetáhněte obsah';
-      box.append(number, info);
+      const badge = document.createElement('span'); badge.className = 'player-segment-badge';
+      badge.textContent = String(segment.entries.length); badge.title = 'Segment ' + rect.id + ', ' + outputCount(segment.entries.length);
+      box.append(badge);
       dragTarget(box, rect.id); host.append(box);
     }
     const lanes = $('segment-lanes'); lanes.replaceChildren();
@@ -346,7 +410,7 @@
         row.append(touchGrip({ kind: 'entry', segmentId: rect.id, index }));
         const label = document.createElement('strong'); label.className = 'player-lane-select';
         label.textContent = (index + 1) + '. ' + (item?.label || item?.sourceName || model.APPS[entry.appId] || 'Nedostupný výstup');
-        const duration = document.createElement('label'); duration.className = 'player-lane-duration';
+        const duration = document.createElement('div'); duration.className = 'player-lane-duration';
         const seconds = document.createElement('input'); seconds.type = 'number'; seconds.min = '5'; seconds.max = '3600';
         seconds.step = '1'; seconds.value = String(entry.seconds); seconds.setAttribute('aria-label', 'Doba zobrazení výstupu ' + (index + 1) + ' v segmentu ' + rect.id + ' v sekundách');
         seconds.onchange = () => {
@@ -403,14 +467,15 @@
     outputId = id;
     baseline = JSON.stringify(config); selectedItem = null;
     const url = new URL(location.href); url.searchParams.set('player-id', id); history.replaceState(null, '', url);
-    $('existing').value = id;
+    selectSaved(id, current.label || savedNames.get(id));
     $('open').hidden = current.state !== 'published';
     $('copy').disabled = current.state !== 'published';
     if (current.state === 'published') $('open').href = current.url;
     render(); note('Přehrávač byl načten.');
   }
   async function loadCatalog(epoch) {
-    catalogState = 'loading'; catalogMessage = 'Načítám publikované výstupy školy…'; renderLibrary();
+    const previous = JSON.stringify([catalog, config]);
+    if (!initialized) { catalogState = 'loading'; catalogMessage = 'Načítám publikované výstupy školy…'; renderLibrary(); }
     if (!initialized) note('Načítám publikované výstupy školy…');
     const results = await Promise.allSettled(Object.keys(model.APPS).map(appId => listApp(appId)));
     if (epoch !== loadEpoch) return;
@@ -423,10 +488,14 @@
     catalog = found; groups = model.libraryGroups(found);
     for (const segment of config.segments) for (const entry of segment.entries) {
       const source = groups.find(group => group.members.some(item => item.id === entry.outputId));
-      const latest = source?.links.find(item => compatible(item, segment.id));
+      const current = source?.members.find(item => item.id === entry.outputId);
+      const latest = source?.links.find(item => compatible(item, segment.id) &&
+        item.presentation.interaction === current?.presentation.interaction);
       if (latest) entry.outputId = latest.id;
     }
-    catalogState = 'ready'; catalogMessage = ''; render();
+    catalogState = 'ready'; catalogMessage = '';
+    catalogLoadedAt = Date.now();
+    if (!initialized || previous !== JSON.stringify([catalog, config])) render();
     if (failed.length) note('Některé výstupy se nepodařilo načíst. Obnovte stránku před publikováním.', true);
     else if (!initialized) note(groups.length ? 'Katalog publikovaných výstupů je připraven.' :
       'V tomto profilu zatím nejsou dostupné veřejné odkazy NSP. Nejprve je vytvořte v nastavení aplikací.');
@@ -439,8 +508,8 @@
       for (const segment of payload.segments) for (const entry of segment.entries)
         if (!candidates(entry.appId, segment.id).some(item => item.id === entry.outputId))
           throw Error('Vybraný výstup není dostupný pro segment ' + segment.id + '.');
-      busy = true; $('publish').disabled = true; note('Ukládám a publikuji Přehrávač…');
-      const draft = { schemaVersion: 1, payloadVersion: 1, presentation: { mode: 'web', geometry: null, interaction: 'display', kioskLayout: null }, payload };
+      busy = true; $('publish').disabled = true; savedActions(); note('Ukládám a publikuji Přehrávač…');
+      const draft = playerDraft(payload);
       let current;
       if (outputId) {
         current = await client.getOutput(outputId); guard();
@@ -456,13 +525,77 @@
       current = await client.publishOutput(outputId, { expectedRevision: current.revision }, client.newOperation());
       const link = await client.getOutputLink(outputId); guard();
       $('open').href = link.url; $('open').hidden = false; $('copy').disabled = false;
-      if (!$('existing').querySelector('option[value="' + outputId + '"]'))
-        $('existing').append(option(outputId, 'Přehrávač · ' + outputId.slice(0, 8)));
-      $('existing').value = outputId;
+      selectSaved(outputId, current.label || savedNames.get(outputId));
       baseline = JSON.stringify(config);
       note('Přehrávač je publikovaný. Odkaz lze přiřadit spárované Android obrazovce.');
     } catch (error) { note(error.message || 'Publikování se nezdařilo.', true); }
-    finally { busy = false; $('publish').disabled = false; }
+    finally { busy = false; $('publish').disabled = false; savedActions(); }
+  }
+  async function renameSaved() {
+    if (!outputId || busy) return;
+    const id = outputId;
+    const proposed = prompt('Název uložené obrazovky', savedNames.get(id) || 'Přehrávač');
+    if (proposed === null) return;
+    const name = proposed.trim();
+    if (!name || name.length > 120) { note('Název musí mít 1–120 znaků.', true); return; }
+    try {
+      guard(); busy = true; $('publish').disabled = true; savedActions();
+      const current = await client.getOutput(id); guard();
+      if (current.appId !== 'player' || current.profileId !== profileId) throw Error('Obrazovka patří jinému profilu.');
+      const renamed = await client.renameOutput(id, { expectedRevision: current.revision, label: name }, client.newOperation()); guard();
+      if (renamed.label !== name) throw Error('Server nepotvrdil nový název.');
+      selectSaved(id, name); note('Název obrazovky byl uložen.');
+    } catch (error) { note(error.message || 'Přejmenování se nezdařilo.', true); }
+    finally { busy = false; $('publish').disabled = false; savedActions(); }
+  }
+  async function duplicateSaved() {
+    if (!outputId || busy) return;
+    const original = outputId;
+    const proposed = prompt('Název kopie obrazovky', 'Kopie – ' + (savedNames.get(original) || 'Přehrávač'));
+    if (proposed === null) return;
+    const name = proposed.trim();
+    if (!name || name.length > 120) { note('Název musí mít 1–120 znaků.', true); return; }
+    let copyId = '';
+    try {
+      guard();
+      const payload = model.validate(config);
+      for (const segment of payload.segments) for (const entry of segment.entries)
+        if (!candidates(entry.appId, segment.id).some(item => item.id === entry.outputId))
+          throw Error('Vybraný výstup není dostupný pro segment ' + segment.id + '.');
+      busy = true; $('publish').disabled = true; savedActions(); note('Vytvářím kopii obrazovky…');
+      const assembly = await client.createAssembly({ schemaVersion: 1, appId: 'player', profileId }, client.newOperation()); guard();
+      let copy = await client.createOutput({ schemaVersion: 1, appId: 'player', profileId,
+        assemblyId: assembly.id, draft: playerDraft(payload) }, client.newOperation()); guard();
+      copyId = copy.id;
+      copy = await client.renameOutput(copyId, { expectedRevision: copy.revision, label: name }, client.newOperation()); guard();
+      copy = await client.publishOutput(copyId, { expectedRevision: copy.revision }, client.newOperation()); guard();
+      const link = await client.getOutputLink(copyId); guard();
+      config = payload; outputId = copyId; baseline = JSON.stringify(config); selectedItem = null;
+      const url = new URL(location.href); url.searchParams.set('player-id', copyId); history.replaceState(null, '', url);
+      selectSaved(copyId, name); $('open').href = link.url; $('open').hidden = false; $('copy').disabled = false;
+      render(); note('Kopie obrazovky byla vytvořena a publikována. Přiřazení k obrazovkám se nemění.');
+    } catch (error) {
+      if (copyId) { savedNames.set(copyId, name); $('existing').append(option(copyId, savedLabel(copyId, name))); }
+      note((error.message || 'Duplikace se nezdařila.') + (copyId ? ' Rozpracovanou kopii najdete v uložených obrazovkách.' : ''), true);
+    } finally { busy = false; $('publish').disabled = false; savedActions(); }
+  }
+  async function deleteSaved() {
+    if (!outputId || busy) return;
+    const id = outputId;
+    if (!confirm('Skutečně smazat obrazovku „' + (savedNames.get(id) || 'Přehrávač') + '“? Publikovaný odkaz přestane fungovat a přiřazená obrazovka může ztratit obsah. Tuto akci nelze vrátit.')) return;
+    try {
+      guard(); busy = true; $('publish').disabled = true; savedActions();
+      const current = await client.getOutput(id); guard();
+      if (current.appId !== 'player' || current.profileId !== profileId) throw Error('Obrazovka patří jinému profilu.');
+      const removed = await client.deleteOutput(id, { expectedRevision: current.revision, confirmId: id }, client.newOperation()); guard();
+      if (removed.state !== 'deleted') throw Error('Server nepotvrdil smazání obrazovky.');
+      $('existing').querySelectorAll('option').forEach(item => { if (item.value === id) item.remove(); });
+      savedNames.delete(id); config = model.empty(); outputId = ''; selectedItem = null; baseline = JSON.stringify(config);
+      const url = new URL(location.href); url.searchParams.delete('player-id'); history.replaceState(null, '', url);
+      $('existing').value = ''; $('open').hidden = true; $('copy').disabled = true;
+      render(); note('Obrazovka byla trvale smazána.');
+    } catch (error) { note(error.message || 'Smazání se nezdařilo.', true); }
+    finally { busy = false; $('publish').disabled = false; savedActions(); }
   }
   async function init() {
     if (initializing || initialized) return;
@@ -487,7 +620,8 @@
     schoolId = state.schoolId; profileId = state.profileId;
       const players = await listPlayers(); guard();
       $('existing').replaceChildren(option('', 'Nová obrazovka'));
-      for (const item of players) $('existing').append(option(item.id, (item.label || 'Přehrávač') + ' · ' + item.id.slice(0, 8)));
+      savedNames.clear();
+      for (const item of players) { savedNames.set(item.id, item.label || 'Přehrávač'); $('existing').append(option(item.id, savedLabel(item.id, item.label))); }
       const requestedOutput = new URL(location.href).searchParams.get('player-id');
       const target = requestedOutput || (players.length === 1 ? players[0].id : '');
       let playerError = '';
@@ -516,7 +650,7 @@
     if (dirty() && !confirm('Začít novou obrazovku? Neuložené změny se ztratí.')) { $('existing').value = outputId; return; }
     config = model.empty(); outputId = ''; selectedItem = null; baseline = JSON.stringify(config);
     const url = new URL(location.href); url.searchParams.delete('player-id'); history.replaceState(null, '', url);
-    $('existing').value = ''; $('open').hidden = true; $('copy').disabled = true;
+    $('existing').value = ''; $('open').hidden = true; $('copy').disabled = true; savedActions();
     render(); note('Nová obrazovka je připravená.');
   };
   for (const control of document.querySelectorAll('[data-orientation]')) control.onclick = () => {
@@ -524,6 +658,9 @@
     changeLayout(control.dataset.orientation, 1);
   };
   $('publish').onclick = publish;
+  $('rename').onclick = renameSaved;
+  $('duplicate').onclick = duplicateSaved;
+  $('delete').onclick = deleteSaved;
   $('library-search').oninput = renderLibrary;
   $('copy').onclick = async () => {
     try { guard(); const link = await client.getOutputLink(outputId); guard(); await navigator.clipboard.writeText(link.url); note('Odkaz Přehrávače byl zkopírován.'); }
@@ -537,8 +674,10 @@
     try { guard(); if (!initialized) queueMicrotask(init); }
     catch { ++loadEpoch; catalog = []; $('publish').disabled = true; $('copy').disabled = true; note('Profil se změnil. Obnovte nastavení Přehrávače.'); }
   });
-  root.addEventListener('focus', () => {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
     if (!initialized) { void init(); return; }
+    if (Date.now() - catalogLoadedAt < 30000) return;
     try { guard(); void loadCatalog(++loadEpoch); }
     catch { note('Profil se změnil. Obnovte nastavení Přehrávače.', true); }
   });

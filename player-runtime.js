@@ -9,6 +9,48 @@
   const preview = new URL(location.href).searchParams.get('preview') === '1' && root.parent !== root;
   const client = root.EduvizeOutputClient.create({ origin: location.origin });
   let revision = 0, players = [], currentConfig = null, stopped = false;
+  let remoteSession = null, remoteAck = 0, remotePoll = 0, remoteBusy = false;
+  const pairHost = document.getElementById('player-pair-code');
+  const pairDigits = document.getElementById('player-pair-digits');
+  async function remoteRequest(path, body, credential) {
+    const response = await fetch('/api/player-remote' + path, { method: 'POST', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', ...(credential ? { Authorization: 'Bearer ' + credential } : {}) },
+      body: JSON.stringify(body) });
+    if (!response.ok) { const error = Error('Párování není dostupné.'); error.status = response.status; throw error; }
+    return response.json();
+  }
+  async function ensureRemote() {
+    if (preview || stopped || remoteBusy || !currentConfig || !ID.test(outputId || '')) return;
+    remoteBusy = true;
+    try {
+    if (!remoteSession) {
+      const saved = sessionStorage.getItem('eduvize-player-remote:' + outputId);
+      if (saved) { try { remoteSession = JSON.parse(saved); } catch (_) { /* Start anew. */ } }
+      if (!remoteSession || remoteSession.revision !== revision) {
+        remoteSession = await remoteRequest('/sessions', { outputId, publishedRevision: revision });
+        remoteSession.revision = revision;
+        sessionStorage.setItem('eduvize-player-remote:' + outputId, JSON.stringify(remoteSession));
+        remoteAck = 0;
+      }
+    }
+      const state = await remoteRequest('/sessions/' + encodeURIComponent(remoteSession.id) + '/heartbeat',
+        { ack: remoteAck }, remoteSession.owner);
+      pairDigits.textContent = state.pairRequested ? state.pairCode : '';
+      pairHost.hidden = !state.pairRequested;
+      for (const command of state.commands || []) {
+        if (command.sequence <= remoteAck) continue;
+        const match = /^s([1-8]):([a-f0-9]{32})$/.exec(command.id);
+        if (match) players[Number(match[1]) - 1]?.select?.(match[2]);
+        remoteAck = command.sequence;
+      }
+    } catch (error) {
+      if ([401, 404, 410].includes(error.status)) {
+        remoteSession = null;
+        sessionStorage.removeItem('eduvize-player-remote:' + outputId);
+        pairHost.hidden = true;
+      }
+    } finally { remoteBusy = false; }
+  }
   let interactionIdleSeconds = 30;
   async function loadInteractionIdle() {
     try {
@@ -247,13 +289,16 @@
       }
     }
     show(0);
-    return { stop() { cancelled = true; ++epoch; clearTimeout(timer); box.querySelectorAll('iframe').forEach(discard); box.replaceChildren(); } };
+    return { select(id) { const position = segment.entries.findIndex(entry => entry.outputId === id);
+        if (position >= 0) { clearTimeout(timer); void show(position); } },
+      stop() { cancelled = true; ++epoch; clearTimeout(timer); box.querySelectorAll('iframe').forEach(discard); box.replaceChildren(); } };
   }
   function renderConfig(raw, nextRevision) {
     const config = model.validate(raw, { allowEmpty: preview });
     const geometry = model.layout(config.orientation, config.layoutId);
     stop(); currentConfig = config; revision = nextRevision;
     size(); players = config.segments.map((segment, i) => segmentPlayer(segment, geometry[i]));
+    if (!preview) { remoteSession = null; void ensureRemote(); }
     report('');
   }
   async function refresh() {
@@ -284,8 +329,9 @@
     root.parent.postMessage({ type: 'eduvize-player-preview-ready' }, location.origin);
   }
   const polling = preview ? null : setInterval(refresh, 30000);
+  remotePoll = preview ? 0 : setInterval(() => { void ensureRemote(); }, 900);
   void loadInteractionIdle();
   const idlePolling = setInterval(loadInteractionIdle, 30000);
-  root.addEventListener('pagehide', () => { stopped = true; clearInterval(polling); clearInterval(idlePolling); stop(); }, { once: true });
+  root.addEventListener('pagehide', () => { stopped = true; clearInterval(polling); clearInterval(remotePoll); clearInterval(idlePolling); stop(); }, { once: true });
   if (!preview) refresh();
 })(window);

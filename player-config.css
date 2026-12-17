@@ -173,6 +173,19 @@
 @media(max-width:650px){.player-available-link{align-items:center}.player-link-preview.edu-link-preview{width:76px;height:65px;min-height:65px;padding:5px}.player-link-preview[data-orientation=portrait] .edu-link-segment[role=img]{height:52px}}
 .player-screen-choice .edu-admin__control-row{align-items:end}
 .player-saved-actions{gap:7px}
+.player-label-dialog{box-sizing:border-box;width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:20px;border:1px solid var(--edu-admin-border);border-radius:var(--edu-admin-card-radius);background:var(--edu-admin-surface);color:var(--edu-admin-ink);box-shadow:0 24px 70px rgb(0 0 0 / .25)}
+.player-label-dialog::backdrop{background:rgb(0 0 0 / .45)}
+.player-label-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.player-label-dialog-head h2{margin:0;font-size:20px}
+.player-label-dialog iframe{display:block;width:100%;height:min(380px,65dvh);border:0;border-radius:var(--edu-admin-control-radius);background:var(--edu-admin-secondary)}
+.player-screen-dialog{box-sizing:border-box;width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:24px;border:1px solid var(--edu-admin-border);border-radius:var(--edu-admin-card-radius);background:var(--edu-admin-surface);color:var(--edu-admin-ink);box-shadow:0 24px 70px rgb(0 0 0 / .25)}
+.player-screen-dialog::backdrop{background:rgb(0 0 0 / .45)}
+.player-screen-dialog h2{margin:0 0 10px;font-size:22px}
+.player-screen-dialog p{margin:0 0 20px;line-height:1.45}
+.player-screen-dialog .edu-admin__field{display:grid;gap:8px;margin:0 0 20px}
+.player-screen-dialog .edu-admin__field[hidden]{display:none}
+.player-screen-dialog input{width:100%;min-height:var(--edu-admin-control-height,48px);padding:10px 12px;border:1px solid var(--edu-admin-input-border);border-radius:var(--edu-admin-field-radius);background:var(--edu-admin-surface);color:var(--edu-admin-ink);font:inherit}
+.player-screen-dialog-actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
 .ev-admin .player-screen-choice .player-saved-actions .edu-admin__button{min-height:40px;padding:8px 11px;font-size:13px}
 @media(max-width:650px){.player-screen-choice .edu-admin__control-row{align-items:stretch}.player-saved-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:650px){.player-lane-entry{flex-wrap:nowrap}}

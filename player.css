@@ -3,3 +3,5 @@
 #player-pair-code{position:fixed;right:1.2rem;bottom:1.2rem;z-index:1000;display:grid;gap:.2rem;padding:.65rem .9rem;border-radius:.7rem;background:#fff;color:#294650;box-shadow:0 2px 18px #18384055;font:500 14px/1.2 system-ui,sans-serif}
 #player-pair-code[hidden]{display:none}
 #player-pair-digits{font-size:26px;letter-spacing:.13em;font-variant-numeric:tabular-nums}
+
+.player-segment--fullscreen{background:#edf2f9}

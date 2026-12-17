@@ -9,6 +9,53 @@
   const preview = new URL(location.href).searchParams.get('preview') === '1' && root.parent !== root;
   const client = root.EduvizeOutputClient.create({ origin: location.origin });
   let revision = 0, players = [], currentConfig = null, stopped = false;
+  let fullscreen = null, fullscreenTimer = 0;
+  let remoteSession = null, remoteAck = 0, remotePoll = 0, remoteBusy = false;
+  const pairHost = document.getElementById('player-pair-code');
+  const pairDigits = document.getElementById('player-pair-digits');
+  async function remoteRequest(path, body, credential) {
+    const response = await fetch('/api/player-remote' + path, { method: 'POST', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', ...(credential ? { Authorization: 'Bearer ' + credential } : {}) },
+      body: JSON.stringify(body) });
+    if (!response.ok) { const error = Error('Párování není dostupné.'); error.status = response.status; throw error; }
+    return response.json();
+  }
+  async function ensureRemote() {
+    if (preview || stopped || remoteBusy || !currentConfig || !ID.test(outputId || '')) return;
+    remoteBusy = true;
+    try {
+    if (!remoteSession) {
+      const saved = sessionStorage.getItem('eduvize-player-remote:' + outputId);
+      if (saved) { try { remoteSession = JSON.parse(saved); } catch (_) { /* Start anew. */ } }
+      if (!remoteSession || remoteSession.revision !== revision) {
+        remoteSession = await remoteRequest('/sessions', { outputId, publishedRevision: revision });
+        remoteSession.revision = revision;
+        sessionStorage.setItem('eduvize-player-remote:' + outputId, JSON.stringify(remoteSession));
+        remoteAck = 0;
+      }
+    }
+      const state = await remoteRequest('/sessions/' + encodeURIComponent(remoteSession.id) + '/heartbeat',
+        { ack: remoteAck, snapshot: { title: 'Přehrávač', revision: String(revision), items: [] } }, remoteSession.owner);
+      pairDigits.textContent = state.pairRequested ? state.pairCode : '';
+      pairHost.hidden = !state.pairRequested;
+      for (const command of state.commands || []) {
+        if (command.sequence <= remoteAck) continue;
+        const match = /^([sf])([1-8]):([a-f0-9]{32})$/.exec(command.id);
+        if (command.id === 'fullscreen:close') closeFullscreen();
+        else if (match) {
+          if (match[1] === 's') closeFullscreen();
+          players[Number(match[2]) - 1]?.select?.(match[3], match[1] === 'f');
+        }
+        remoteAck = command.sequence;
+      }
+    } catch (error) {
+      if ([401, 404, 410].includes(error.status)) {
+        remoteSession = null;
+        sessionStorage.removeItem('eduvize-player-remote:' + outputId);
+        pairHost.hidden = true;
+      }
+    } finally { remoteBusy = false; }
+  }
   let interactionIdleSeconds = 30;
   async function loadInteractionIdle() {
     try {
@@ -64,6 +111,7 @@
     return '#edf2f9';
   }
   function fitSegment(box, scale) {
+    if (fullscreen?.box === box) return;
     const width = Number(box.dataset.width), height = Number(box.dataset.height);
     const bleed = Math.ceil(2 / scale);
     box.style.width = width + bleed + 'px';
@@ -86,9 +134,39 @@
     stage.querySelectorAll('.player-segment').forEach(box => fitSegment(box, scale));
   }
   function stop() {
+    closeFullscreen(false);
     for (const player of players) player.stop();
     players = []; stage.replaceChildren();
   }
+  function resetFullscreenTimer() {
+    clearTimeout(fullscreenTimer);
+    if (fullscreen) fullscreenTimer = setTimeout(() => closeFullscreen(), interactionIdleSeconds * 1000);
+  }
+  function closeFullscreen(resume = true) {
+    clearTimeout(fullscreenTimer);
+    if (!fullscreen) return;
+    const { box, frame, geometry } = fullscreen;
+    fullscreen = null;
+    box.classList.remove('player-segment--fullscreen');
+    Object.assign(box.style, { left: geometry.x + 'px', top: geometry.y + 'px', zIndex: '' });
+    Object.assign(frame.style, { left: '0px', top: '0px' });
+    fitSegment(box, Math.min(innerWidth / geometry.canvasWidth, innerHeight / geometry.canvasHeight));
+    if (resume) players.forEach(player => player.resume?.());
+  }
+  function openFullscreen(box, frame, geometry) {
+    closeFullscreen(false);
+    players.forEach(player => player.pause?.());
+    fullscreen = { box, frame, geometry };
+    const factor = Math.min(geometry.canvasWidth / geometry.width, geometry.canvasHeight / geometry.height);
+    Object.assign(box.style, { left: '0px', top: '0px', width: geometry.canvasWidth + 'px',
+      height: geometry.canvasHeight + 'px', zIndex: '20' });
+    box.classList.add('player-segment--fullscreen');
+    frame.style.left = Math.round((geometry.canvasWidth - geometry.width * factor) / 2) + 'px';
+    frame.style.top = Math.round((geometry.canvasHeight - geometry.height * factor) / 2) + 'px';
+    frame.style.transform = 'scale(' + factor + ')';
+    resetFullscreenTimer();
+  }
+  stage.addEventListener('pointerdown', () => { if (fullscreen) resetFullscreenTimer(); }, { passive: true });
   function segmentPlayer(segment, geometry) {
     const box = document.createElement('section');
     box.className = 'player-segment';
@@ -104,7 +182,7 @@
     if (!segment.entries.length) { box.textContent = 'Segment ' + segment.id + ' · Přidejte výstup'; box.classList.add('player-segment--empty'); return { stop() { box.replaceChildren(); } }; }
     let index = -1, timer = 0, active = null, cancelled = false, epoch = 0, firstPage = true;
     const prepared = new Map();
-    const schedule = (fn, ms) => { clearTimeout(timer); timer = setTimeout(fn, ms); };
+    const schedule = (fn, ms) => { clearTimeout(timer); if (!fullscreen) timer = setTimeout(fn, ms); };
     async function verified(entry) {
       const child = await client.getPublicOutput(entry.outputId);
       const g = child.presentation?.geometry;
@@ -204,7 +282,7 @@
         }
       } catch (_) { /* The output remains visible without theme observation. */ }
     }
-    async function show(nextIndex) {
+    async function show(nextIndex, expand = false) {
       if (cancelled) return;
       const ticket = ++epoch, entry = segment.entries[nextIndex];
       try {
@@ -232,8 +310,11 @@
         schedule(() => show(following),
           (Math.max(entry.seconds, segment.entries.length === 1 ? 60 : 5) + (firstPage ? root.EduvizePageTiming.extra() : 0)) * 1000);
         if (presentation?.interaction === 'interactive') watchActivity(frame, () => {
-          if (!cancelled && active === frame) schedule(() => show(following), interactionIdleSeconds * 1000);
+          if (cancelled || active !== frame) return;
+          if (fullscreen?.frame === frame) resetFullscreenTimer();
+          else schedule(() => show(following), interactionIdleSeconds * 1000);
         });
+        if (expand) openFullscreen(box, frame, geometry);
         firstPage = false;
       } catch (error) {
         if (!cancelled && ticket === epoch) {
@@ -247,13 +328,25 @@
       }
     }
     show(0);
-    return { stop() { cancelled = true; ++epoch; clearTimeout(timer); box.querySelectorAll('iframe').forEach(discard); box.replaceChildren(); } };
+    return { select(id, expand = false) { const position = segment.entries.findIndex(entry => entry.outputId === id);
+        if (position < 0) return;
+        if (position === index && active) {
+          if (expand) openFullscreen(box, active, geometry);
+          else schedule(() => show((index + 1) % segment.entries.length), segment.entries[index].seconds * 1000);
+          return;
+        }
+        clearTimeout(timer); void show(position, expand);
+      },
+      pause() { clearTimeout(timer); },
+      resume() { if (!cancelled && index >= 0) schedule(() => show((index + 1) % segment.entries.length), segment.entries[index].seconds * 1000); },
+      stop() { cancelled = true; ++epoch; clearTimeout(timer); box.querySelectorAll('iframe').forEach(discard); box.replaceChildren(); } };
   }
   function renderConfig(raw, nextRevision) {
     const config = model.validate(raw, { allowEmpty: preview });
     const geometry = model.layout(config.orientation, config.layoutId);
     stop(); currentConfig = config; revision = nextRevision;
     size(); players = config.segments.map((segment, i) => segmentPlayer(segment, geometry[i]));
+    if (!preview) { remoteSession = null; void ensureRemote(); }
     report('');
   }
   async function refresh() {
@@ -284,8 +377,9 @@
     root.parent.postMessage({ type: 'eduvize-player-preview-ready' }, location.origin);
   }
   const polling = preview ? null : setInterval(refresh, 30000);
+  remotePoll = preview ? 0 : setInterval(() => { void ensureRemote(); }, 900);
   void loadInteractionIdle();
   const idlePolling = setInterval(loadInteractionIdle, 30000);
-  root.addEventListener('pagehide', () => { stopped = true; clearInterval(polling); clearInterval(idlePolling); stop(); }, { once: true });
+  root.addEventListener('pagehide', () => { stopped = true; clearInterval(polling); clearInterval(remotePoll); clearInterval(idlePolling); stop(); }, { once: true });
   if (!preview) refresh();
 })(window);

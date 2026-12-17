@@ -1,1 +1,7 @@
 *{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#101b23;font-family:system-ui,sans-serif}body{display:block}#stage{position:absolute;left:0;top:0;transform-origin:top left;overflow:hidden;background:#edf2f9}#status{position:absolute;inset:auto 24px 24px;margin:0;padding:12px 18px;background:#fff;color:#18394b;border-radius:8px;font-size:18px}#status[hidden]{display:none}.player-segment{position:absolute;overflow:hidden;background:var(--player-surface,#edf2f9)}.player-segment--empty{display:grid;place-items:center;color:#c9dce4;font-size:clamp(14px,1.2vw,28px);border:1px solid #6c8791}.player-frame{position:absolute;left:0;top:0;transform-origin:top left;border:0;pointer-events:none;background:var(--player-surface,#edf2f9)}.player-frame[data-interactive="true"]:not(.player-frame--loading){pointer-events:auto}.player-frame--loading{opacity:0}
+/* A requested pairing code stays outside the scaled publication canvas. */
+#player-pair-code{position:fixed;right:1.2rem;bottom:1.2rem;z-index:1000;display:grid;gap:.2rem;padding:.65rem .9rem;border-radius:.7rem;background:#fff;color:#294650;box-shadow:0 2px 18px #18384055;font:500 14px/1.2 system-ui,sans-serif}
+#player-pair-code[hidden]{display:none}
+#player-pair-digits{font-size:26px;letter-spacing:.13em;font-variant-numeric:tabular-nums}
+
+.player-segment--fullscreen{background:#edf2f9}

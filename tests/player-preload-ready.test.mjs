@@ -36,7 +36,7 @@ class Box {
   querySelectorAll() { return this.frames.filter(frame => frame.isConnected); }
   replaceChildren() { this.frames.forEach(frame => frame.remove()); this.frames = []; }
 }
-const stage = { style: style(), boxes: [], append(box) { this.boxes.push(box); },
+const stage = { style: style(), boxes: [], addEventListener() {}, append(box) { this.boxes.push(box); },
   querySelectorAll() { return this.boxes; }, replaceChildren() { this.boxes = []; } };
 const status = { textContent: '', hidden: false };
 const parent = { postMessage() {} };

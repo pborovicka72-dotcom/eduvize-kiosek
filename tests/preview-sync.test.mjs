@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 const html=fs.readFileSync(new URL('../config.html',import.meta.url),'utf8');
 const start=html.indexOf('function resetPreviewToHome()');
 const end=html.indexOf("window.addEventListener('message',e=>",start);
-const sent=[],frame={contentWindow:{postMessage:m=>sent.push(m)}};
+const sent=[],frame={isConnected:true,contentWindow:{postMessage:m=>sent.push(m)}};
 const controls={subtitle:{value:'School'},showInfoPanel:{checked:true},tileCount:{value:'10'},menuPosition:{value:'left'},menuLayout:{value:'menu'},defaultApp:{value:'weather'},'kiosk-output-type':{value:'kiosk'}};
 const context={schoolIdentity:{schemaVersion:1,data:{name:'Sdílená škola',address:'Školní 1',ico:'12345678'}},c:{pages:[{id:'home'},{id:'school'}]},current:'school',
  livePreviewView:{page:'home',inFrame:true,frameUrl:'https://example.org/app'},

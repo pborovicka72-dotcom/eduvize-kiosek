@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 const html=fs.readFileSync(new URL('../config.html',import.meta.url),'utf8');
 const code=html.slice(html.indexOf('function syncPreviewFrame('),html.indexOf("window.addEventListener('message',e=>",html.indexOf('function syncPreviewFrame(')));
-const sent=[],frame={contentWindow:{postMessage(data){sent.push(data);}}};
+const sent=[],frame={isConnected:true,contentWindow:{postMessage(data){sent.push(data);}}};
 const fields={subtitle:{value:''},showInfoPanel:{checked:true},tileCount:{value:'10'},menuPosition:{value:'left'},menuLayout:{value:'menu'},defaultApp:{value:'weather'},'kiosk-output-type':{value:'nsp'}};
 const view={page:'home',inFrame:true,frameUrl:'https://eduvize-weather.onrender.com/display?weather_style=station',selected:{type:'app',target:'weather',appUrl:'https://eduvize-weather.onrender.com/display?weather_style=station',label:'Meteostanice'}};
 const scope={schoolIdentity:null,structuredClone,JSON,Number,location:{origin:'https://test.local'},window:{EduvizeTileNavigation:{area(){return {capacity:10};}}},

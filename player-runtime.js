@@ -9,8 +9,16 @@
   const preview = new URL(location.href).searchParams.get('preview') === '1' && root.parent !== root;
   const client = root.EduvizeOutputClient.create({ origin: location.origin });
   let revision = 0, players = [], currentConfig = null, stopped = false;
+  let backdrop = null, backdropContext = null, segmentBackgrounds = [];
   function report(message) { status.textContent = message; status.hidden = !message; }
   function discard(frame) { frame?._surfaceObserver?.disconnect(); frame?.remove(); }
+  function paintBackdrop() {
+    if (!backdropContext || !currentConfig) return;
+    model.layout(currentConfig.orientation, currentConfig.layoutId).forEach((rect, index) => {
+      backdropContext.fillStyle = segmentBackgrounds[index] || '#fff';
+      backdropContext.fillRect(rect.x, rect.y, rect.width, rect.height);
+    });
+  }
   function visibleSurface(frame) {
     try {
       const doc = frame.contentDocument;
@@ -23,14 +31,6 @@
     } catch (_) { /* Keep the neutral surface until the child is available. */ }
     return '#edf2f9';
   }
-  function fitSegment(box, scale) {
-    const width = Number(box.dataset.width), height = Number(box.dataset.height);
-    const bleed = Math.ceil(2 / scale);
-    box.style.width = width + bleed + 'px';
-    box.style.height = height + bleed + 'px';
-    const frame = box.querySelector('iframe.player-frame');
-    if (frame) frame.style.transform = 'scale(' + (width + bleed) / width + ',' + (height + bleed) / height + ')';
-  }
   function size() {
     if (!currentConfig) return;
     const portrait = currentConfig.orientation === 'portrait';
@@ -42,24 +42,23 @@
     stage.style.height = h + 'px';
     stage.style.transform = 'translate(' + (innerWidth - w * scale) / 2 + 'px,' +
       (innerHeight - h * scale) / 2 + 'px) scale(' + scale + ')';
-    stage.querySelectorAll('.player-segment').forEach(box => fitSegment(box, scale));
   }
   function stop() {
     for (const player of players) player.stop();
-    players = []; stage.replaceChildren();
+    players = []; stage.replaceChildren(); backdrop = null; backdropContext = null; segmentBackgrounds = [];
   }
   function segmentPlayer(segment, geometry) {
     const box = document.createElement('section');
     box.className = 'player-segment';
     box.setAttribute('aria-label', 'Segment ' + segment.id);
-    box.dataset.width = String(geometry.width);
-    box.dataset.height = String(geometry.height);
     Object.assign(box.style, {
       left: geometry.x + 'px',
-      top: geometry.y + 'px'
+      top: geometry.y + 'px',
+      width: geometry.width + 'px',
+      height: geometry.height + 'px',
+      background: segment.entries.length ? 'transparent' : '#12384b'
     });
     stage.append(box);
-    fitSegment(box, Math.min(innerWidth / geometry.canvasWidth, innerHeight / geometry.canvasHeight));
     if (!segment.entries.length) { box.textContent = 'Segment ' + segment.id + ' · Přidejte výstup'; box.classList.add('player-segment--empty'); return { stop() { box.replaceChildren(); } }; }
     let index = -1, timer = 0, active = null, cancelled = false, epoch = 0, firstPage = true;
     const prepared = new Map();
@@ -79,6 +78,7 @@
       frame.dataset.outputId = entry.outputId;
       frame.style.width = geometry.width + 'px';
       frame.style.height = geometry.height + 'px';
+      frame.style.background = 'transparent';
       frame.title = model.APPS[entry.appId];
       frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
       frame.setAttribute('allow', 'autoplay');
@@ -93,7 +93,6 @@
       });
       box.append(frame);
       frame.src = model.renderer(entry.appId, entry.outputId);
-      fitSegment(box, Math.min(innerWidth / geometry.canvasWidth, innerHeight / geometry.canvasHeight));
       return { frame, loaded };
     }
     function prepare(nextIndex) {
@@ -113,7 +112,11 @@
     }
     function syncFrameSurface(frame) {
       const syncSurface = () => {
-        if (frame.isConnected) box.style.setProperty('--player-surface', visibleSurface(frame));
+        if (!frame.isConnected) return;
+        const color = visibleSurface(frame);
+        if (segmentBackgrounds[segment.id - 1] === color) return;
+        segmentBackgrounds[segment.id - 1] = color;
+        paintBackdrop();
       };
       syncSurface();
       try {
@@ -154,8 +157,8 @@
         if (previous && previous !== frame) discard(previous);
         const following = (index + 1) % segment.entries.length;
         prepare(following);
-        schedule(() => show(following),
-          (Math.max(entry.seconds, segment.entries.length === 1 ? 60 : 5) + (firstPage ? root.EduvizePageTiming.extra() : 0)) * 1000);
+        if (segment.entries.length > 1) schedule(() => show(following),
+          (Math.max(entry.seconds, 5) + (firstPage ? root.EduvizePageTiming.extra() : 0)) * 1000);
         firstPage = false;
       } catch (error) {
         if (!cancelled && ticket === epoch) {
@@ -175,6 +178,17 @@
     const config = model.validate(raw, { allowEmpty: preview });
     const geometry = model.layout(config.orientation, config.layoutId);
     stop(); currentConfig = config; revision = nextRevision;
+    segmentBackgrounds = config.segments.map(segment => segment.entries.length ? '#fff' : '#12384b');
+    stage.style.background = '#fff';
+    backdrop = document.createElement('canvas');
+    backdrop.width = config.orientation === 'portrait' ? 2160 : 3840;
+    backdrop.height = config.orientation === 'portrait' ? 3840 : 2160;
+    Object.assign(backdrop.style, {
+      position: 'absolute', left: '0', top: '0', width: '100%', height: '100%', pointerEvents: 'none'
+    });
+    backdropContext = backdrop.getContext('2d', { alpha: false });
+    stage.append(backdrop);
+    paintBackdrop();
     size(); players = config.segments.map((segment, i) => segmentPlayer(segment, geometry[i]));
     report('');
   }
@@ -205,7 +219,18 @@
     });
     root.parent.postMessage({ type: 'eduvize-player-preview-ready' }, location.origin);
   }
-  const polling = preview ? null : setInterval(refresh, 30000);
-  root.addEventListener('pagehide', () => { stopped = true; clearInterval(polling); stop(); }, { once: true });
-  if (!preview) refresh();
+  let polling=null;
+  async function poll(){
+    if(stopped)return;
+    await refresh();
+    if(stopped)return;
+    let seconds=30;
+    try{
+      const response=await root.fetch('/api/design-system/refresh-intervals',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(3000)});
+      if(response.ok){const configured=(await response.json()).intervals?.player;if(Number.isInteger(configured)&&configured>=30&&configured<=300)seconds=configured;}
+    }catch(_){}
+    if(!stopped)polling=root.setTimeout(poll,seconds*1000);
+  }
+  root.addEventListener('pagehide', () => { stopped = true; root.clearTimeout(polling); stop(); }, { once: true });
+  if (!preview)void poll();
 })(window);

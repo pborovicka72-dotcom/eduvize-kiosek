@@ -236,7 +236,7 @@
         const text = document.createElement('div');
         const title = document.createElement('strong'); title.textContent = item.label;
         const kind = document.createElement('small'); kind.textContent = item.presentation.mode === 'nsp' ?
-          'Výstup NSP · segment ' + item.presentation.geometry.segmentId : 'Běžná stránka';
+          'Výstup NSP · segment ' + item.presentation.geometry.segmentId : item.presentation.mode === 'kiosk' ? 'Kiosek' : 'Starší odkaz';
         text.append(title, kind);
         if (ready) card.append(touchGrip({ kind: 'catalog', id: item.id }));
         card.append(text);

@@ -211,7 +211,7 @@
    if(appId==='day-progress')return String(payload.title||'').slice(0,55);
    return '';
   }
-  const outputModeNames={web:'Běžná stránka',kiosk:'Kiosek',nsp:'Newline Signage Pro'};
+  const outputModeNames={web:'Starší odkaz',kiosk:'Kiosek',nsp:'Newline Signage Pro'};
   function sourceKey(appId,payload){
    if(appId==='transport')return 'transport';
    if(appId==='wisdom')return 'wisdom';

@@ -4,8 +4,9 @@
  const isLocal=origin=>{try{return ['localhost','127.0.0.1','[::1]'].includes(new URL(origin).hostname);}catch{return false;}};
  const API=root.EduvizeKioskEnvironment.origin;
  async function url(config,base,profileId,{previewOnly=false}={}){
-  const u=new URL('./index.html',base),mode=['web','kiosk'].includes(config.outputType)?config.outputType:'nsp';
+  const u=new URL('./index.html',base),mode=config.outputType==='kiosk'?'kiosk':'nsp';
   const snapshot=structuredClone(config);
+  snapshot.outputType=mode;
   for(const key of ['previewView','previewPage','previewRevision','previewReset'])delete snapshot[key];
   const raw=new TextEncoder().encode(JSON.stringify(snapshot));
   const bytes=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());

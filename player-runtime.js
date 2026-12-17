@@ -34,7 +34,7 @@
       }
     }
       const state = await remoteRequest('/sessions/' + encodeURIComponent(remoteSession.id) + '/heartbeat',
-        { ack: remoteAck }, remoteSession.owner);
+        { ack: remoteAck, snapshot: { title: 'Přehrávač', revision: String(revision), items: [] } }, remoteSession.owner);
       pairDigits.textContent = state.pairRequested ? state.pairCode : '';
       pairHost.hidden = !state.pairRequested;
       for (const command of state.commands || []) {

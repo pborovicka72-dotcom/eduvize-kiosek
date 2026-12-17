@@ -62,68 +62,105 @@
     fitSegment(box, Math.min(innerWidth / geometry.canvasWidth, innerHeight / geometry.canvasHeight));
     if (!segment.entries.length) { box.textContent = 'Segment ' + segment.id + ' · Přidejte výstup'; box.classList.add('player-segment--empty'); return { stop() { box.replaceChildren(); } }; }
     let index = -1, timer = 0, active = null, cancelled = false, epoch = 0, firstPage = true;
+    const prepared = new Map();
     const schedule = (fn, ms) => { clearTimeout(timer); timer = setTimeout(fn, ms); };
+    async function verified(entry) {
+      const child = await client.getPublicOutput(entry.outputId);
+      const g = child.presentation?.geometry;
+      const compatible = child.presentation?.mode === 'web' ||
+        (child.presentation?.mode === 'nsp' && g?.registryId === 'nsp-4k' &&
+         g.orientation === currentConfig.orientation &&
+         g.layoutId === currentConfig.layoutId && g.segmentId === segment.id);
+      if (child.appId !== entry.appId || !compatible) throw Error('Výstup neodpovídá segmentu.');
+    }
+    function frameFor(entry) {
+      const frame = document.createElement('iframe');
+      frame.className = 'player-frame player-frame--loading';
+      frame.dataset.outputId = entry.outputId;
+      frame.style.width = geometry.width + 'px';
+      frame.style.height = geometry.height + 'px';
+      frame.title = model.APPS[entry.appId];
+      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
+      frame.setAttribute('allow', 'autoplay');
+      frame.setAttribute('referrerpolicy', 'no-referrer');
+      const loaded = new Promise((resolve, reject) => {
+        const watchdog = setTimeout(() => reject(Error('Načítání výstupu trvá příliš dlouho.')), 20000);
+        frame.onload = () => {
+          try { if (frame.contentWindow.location.href === 'about:blank') return; } catch (_) { /* Renderer may deny DOM access. */ }
+          clearTimeout(watchdog); resolve(frame);
+        };
+        frame.onerror = () => { clearTimeout(watchdog); reject(Error('Výstup se nenačetl.')); };
+      });
+      box.append(frame);
+      frame.src = model.renderer(entry.appId, entry.outputId);
+      fitSegment(box, Math.min(innerWidth / geometry.canvasWidth, innerHeight / geometry.canvasHeight));
+      return { frame, loaded };
+    }
+    function prepare(nextIndex) {
+      if (cancelled || segment.entries.length < 2 || prepared.has(nextIndex)) return;
+      const entry = segment.entries[nextIndex];
+      const pending = { frame: null, loaded: null };
+      prepared.set(nextIndex, pending);
+      pending.loaded = verified(entry).then(() => {
+        if (cancelled || prepared.get(nextIndex) !== pending) return null;
+        const result = frameFor(entry); pending.frame = result.frame;
+        return result.loaded;
+      }).catch(() => {
+        if (prepared.get(nextIndex) === pending) prepared.delete(nextIndex);
+        discard(pending.frame);
+        return null;
+      });
+    }
+    function syncFrameSurface(frame) {
+      const syncSurface = () => {
+        if (frame.isConnected) box.style.setProperty('--player-surface', visibleSurface(frame));
+      };
+      syncSurface();
+      try {
+        const childRoot = frame.contentDocument?.documentElement;
+        if (childRoot) {
+          let scheduled = false;
+          const observer = new MutationObserver(() => {
+            if (scheduled) return;
+            scheduled = true;
+            root.requestAnimationFrame(() => { scheduled = false; syncSurface(); });
+          });
+          observer.observe(childRoot, { attributes: true, subtree: true, attributeFilter: ['style', 'class', 'hidden', 'data-output-mode'] });
+          frame._surfaceObserver = observer;
+        }
+      } catch (_) { /* The output remains visible without theme observation. */ }
+    }
     async function show(nextIndex) {
       if (cancelled) return;
       const ticket = ++epoch, entry = segment.entries[nextIndex];
       try {
-        const child = await client.getPublicOutput(entry.outputId);
+        // Validate again at display time: a prepared output may have been revoked.
+        await verified(entry);
         if (cancelled || ticket !== epoch) return;
-        const g = child.presentation?.geometry;
-        const compatible = child.presentation?.mode === 'web' ||
-          (child.presentation?.mode === 'nsp' && g?.registryId === 'nsp-4k' &&
-           g.orientation === currentConfig.orientation &&
-           g.layoutId === currentConfig.layoutId && g.segmentId === segment.id);
-        if (child.appId !== entry.appId || !compatible)
-          throw Error('Výstup neodpovídá segmentu.');
-        const frame = document.createElement('iframe');
-        frame.className = 'player-frame player-frame--loading';
-        frame.dataset.outputId = entry.outputId;
-        frame.style.width = geometry.width + 'px';
-        frame.style.height = geometry.height + 'px';
-        frame.title = model.APPS[entry.appId];
-        frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
-        frame.setAttribute('allow', 'autoplay');
-        frame.setAttribute('referrerpolicy', 'no-referrer');
-        let settled = false;
-        const fail = () => { if (settled || cancelled || ticket !== epoch) return; settled = true; discard(frame); schedule(() => show(segment.entries.length > 1 ? (nextIndex + 1) % segment.entries.length : nextIndex), 10000); };
-        const watchdog = setTimeout(fail, 20000);
-        frame.onload = () => {
-          if (settled || cancelled || ticket !== epoch) { discard(frame); return; }
-          try { if (frame.contentWindow.location.href === 'about:blank') return; } catch (_) { /* The renderer can still load without DOM access. */ }
-          settled = true; clearTimeout(watchdog);
-          // The iframe's antialiased edge must blend into the same surface as
-          // its application, including when the active profile changes color.
-          const syncSurface = () => {
-            if (frame.isConnected) box.style.setProperty('--player-surface', visibleSurface(frame));
-          };
-          syncSurface();
-          try {
-            const childRoot = frame.contentDocument?.documentElement;
-            if (childRoot) {
-              let scheduled = false;
-              const observer = new MutationObserver(() => {
-                if (scheduled) return;
-                scheduled = true;
-                root.requestAnimationFrame(() => { scheduled = false; syncSurface(); });
-              });
-              observer.observe(childRoot, { attributes: true, subtree: true, attributeFilter: ['style', 'class', 'hidden', 'data-output-mode'] });
-              frame._surfaceObserver = observer;
-            }
-          } catch (_) { /* The output remains visible without theme observation. */ }
-          frame.classList.remove('player-frame--loading');
-          if (active && active !== frame) discard(active);
-          active = frame; index = nextIndex;
-          schedule(() => show((index + 1) % segment.entries.length),
-            (Math.max(entry.seconds, segment.entries.length === 1 ? 60 : 5) + (firstPage ? root.EduvizePageTiming.extra() : 0)) * 1000);
-          firstPage = false;
-        };
-        frame.onerror = () => { clearTimeout(watchdog); fail(); };
-        frame.src = model.renderer(entry.appId, entry.outputId);
-        box.append(frame);
-        fitSegment(box, Math.min(innerWidth / geometry.canvasWidth, innerHeight / geometry.canvasHeight));
+        let pending = prepared.get(nextIndex);
+        if (!pending) {
+          const result = frameFor(entry);
+          pending = { frame: result.frame, loaded: result.loaded };
+        }
+        const frame = await pending.loaded;
+        if (!frame) throw Error('Připravený výstup se nenačetl.');
+        if (cancelled || ticket !== epoch) { if (!prepared.has(nextIndex)) discard(frame); return; }
+        prepared.delete(nextIndex);
+        // The next frame is already laid out and loaded while the old one is visible.
+        syncFrameSurface(frame);
+        frame.classList.remove('player-frame--loading');
+        const previous = active;
+        active = frame; index = nextIndex;
+        if (previous && previous !== frame) discard(previous);
+        const following = (index + 1) % segment.entries.length;
+        prepare(following);
+        schedule(() => show(following),
+          (Math.max(entry.seconds, segment.entries.length === 1 ? 60 : 5) + (firstPage ? root.EduvizePageTiming.extra() : 0)) * 1000);
+        firstPage = false;
       } catch (error) {
         if (!cancelled && ticket === epoch) {
+          const failed = prepared.get(nextIndex);
+          if (failed) { prepared.delete(nextIndex); discard(failed.frame); }
           if ([401, 403, 404, 410].includes(error?.status) && active?.dataset.outputId === entry.outputId) {
             discard(active); active = null;
           }

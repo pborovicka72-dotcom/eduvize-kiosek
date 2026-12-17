@@ -103,7 +103,7 @@
       const latest = new Map();
       for (const link of group.links) {
         const g = link.presentation.geometry;
-        const geometry = [g.orientation, g.layoutId, g.segmentId].join(':');
+        const geometry = [g.orientation, g.layoutId, g.segmentId, link.presentation.interaction].join(':');
         if (!latest.has(geometry)) latest.set(geometry, link);
       }
       group.links = [...latest.values()];

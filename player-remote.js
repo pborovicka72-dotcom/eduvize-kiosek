@@ -31,10 +31,16 @@
       const title = document.createElement('h2'); title.textContent = 'Plocha ' + segment.id; title.style.fontSize = '1rem'; section.append(title);
       const grid = document.createElement('div'); grid.className = 'grid';
       for (const entry of segment.entries) {
+        const row = document.createElement('div'); row.className = 'source';
         const button = document.createElement('button'); button.type = 'button';
         button.textContent = names[entry.appId] || 'Obsah';
         button.onclick = () => select('s' + segment.id + ':' + entry.outputId, button);
-        grid.append(button);
+        const expand = document.createElement('button'); expand.type = 'button'; expand.className = 'expand';
+        expand.textContent = '⛶';
+        expand.setAttribute('aria-label', (names[entry.appId] || 'Obsah') + ' na celou obrazovku');
+        expand.title = 'Na celou obrazovku';
+        expand.onclick = () => select('f' + segment.id + ':' + entry.outputId, expand);
+        row.append(button, expand); grid.append(row);
       }
       section.append(grid); host.append(section);
     }
@@ -53,7 +59,7 @@
       await api('/sessions/' + encodeURIComponent(session.id) + '/commands', {
         id, revision: String(publication.publishedRevision), requestId: crypto.randomUUID()
       }, session.controller);
-      say('Obsah byl vybrán.');
+      say(id.startsWith('f') ? 'Obsah je na celé obrazovce.' : id === 'fullscreen:close' ? 'Rozložení obnoveno.' : 'Obsah byl vybrán.');
     } catch (error) { say(error.message, true); }
     finally { button.disabled = false; }
   }
@@ -78,6 +84,7 @@
     try { await api('/sessions/' + encodeURIComponent(session.id) + '/leave', {}, session.controller); } catch (_) { /* Local disconnect is enough. */ }
     showPairing('Telefon byl odpojen.');
   };
+  $('close-fullscreen').onclick = () => select('fullscreen:close', $('close-fullscreen'));
   load().then(() => { timer = setInterval(() => { if (session) state().catch(() => showPairing('Spojení skončilo. Požádejte o nový kód.')); }, 5000); })
     .catch(error => say(error.message, true));
   addEventListener('pagehide', () => clearInterval(timer), { once: true });

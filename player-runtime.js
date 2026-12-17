@@ -9,6 +9,7 @@
   const preview = new URL(location.href).searchParams.get('preview') === '1' && root.parent !== root;
   const client = root.EduvizeOutputClient.create({ origin: location.origin });
   let revision = 0, players = [], currentConfig = null, stopped = false;
+  let fullscreen = null, fullscreenTimer = 0;
   let remoteSession = null, remoteAck = 0, remotePoll = 0, remoteBusy = false;
   const pairHost = document.getElementById('player-pair-code');
   const pairDigits = document.getElementById('player-pair-digits');
@@ -39,8 +40,12 @@
       pairHost.hidden = !state.pairRequested;
       for (const command of state.commands || []) {
         if (command.sequence <= remoteAck) continue;
-        const match = /^s([1-8]):([a-f0-9]{32})$/.exec(command.id);
-        if (match) players[Number(match[1]) - 1]?.select?.(match[2]);
+        const match = /^([sf])([1-8]):([a-f0-9]{32})$/.exec(command.id);
+        if (command.id === 'fullscreen:close') closeFullscreen();
+        else if (match) {
+          if (match[1] === 's') closeFullscreen();
+          players[Number(match[2]) - 1]?.select?.(match[3], match[1] === 'f');
+        }
         remoteAck = command.sequence;
       }
     } catch (error) {
@@ -106,6 +111,7 @@
     return '#edf2f9';
   }
   function fitSegment(box, scale) {
+    if (fullscreen?.box === box) return;
     const width = Number(box.dataset.width), height = Number(box.dataset.height);
     const bleed = Math.ceil(2 / scale);
     box.style.width = width + bleed + 'px';
@@ -128,9 +134,39 @@
     stage.querySelectorAll('.player-segment').forEach(box => fitSegment(box, scale));
   }
   function stop() {
+    closeFullscreen(false);
     for (const player of players) player.stop();
     players = []; stage.replaceChildren();
   }
+  function resetFullscreenTimer() {
+    clearTimeout(fullscreenTimer);
+    if (fullscreen) fullscreenTimer = setTimeout(() => closeFullscreen(), interactionIdleSeconds * 1000);
+  }
+  function closeFullscreen(resume = true) {
+    clearTimeout(fullscreenTimer);
+    if (!fullscreen) return;
+    const { box, frame, geometry } = fullscreen;
+    fullscreen = null;
+    box.classList.remove('player-segment--fullscreen');
+    Object.assign(box.style, { left: geometry.x + 'px', top: geometry.y + 'px', zIndex: '' });
+    Object.assign(frame.style, { left: '0px', top: '0px' });
+    fitSegment(box, Math.min(innerWidth / geometry.canvasWidth, innerHeight / geometry.canvasHeight));
+    if (resume) players.forEach(player => player.resume?.());
+  }
+  function openFullscreen(box, frame, geometry) {
+    closeFullscreen(false);
+    players.forEach(player => player.pause?.());
+    fullscreen = { box, frame, geometry };
+    const factor = Math.min(geometry.canvasWidth / geometry.width, geometry.canvasHeight / geometry.height);
+    Object.assign(box.style, { left: '0px', top: '0px', width: geometry.canvasWidth + 'px',
+      height: geometry.canvasHeight + 'px', zIndex: '20' });
+    box.classList.add('player-segment--fullscreen');
+    frame.style.left = Math.round((geometry.canvasWidth - geometry.width * factor) / 2) + 'px';
+    frame.style.top = Math.round((geometry.canvasHeight - geometry.height * factor) / 2) + 'px';
+    frame.style.transform = 'scale(' + factor + ')';
+    resetFullscreenTimer();
+  }
+  stage.addEventListener('pointerdown', () => { if (fullscreen) resetFullscreenTimer(); }, { passive: true });
   function segmentPlayer(segment, geometry) {
     const box = document.createElement('section');
     box.className = 'player-segment';
@@ -146,7 +182,7 @@
     if (!segment.entries.length) { box.textContent = 'Segment ' + segment.id + ' · Přidejte výstup'; box.classList.add('player-segment--empty'); return { stop() { box.replaceChildren(); } }; }
     let index = -1, timer = 0, active = null, cancelled = false, epoch = 0, firstPage = true;
     const prepared = new Map();
-    const schedule = (fn, ms) => { clearTimeout(timer); timer = setTimeout(fn, ms); };
+    const schedule = (fn, ms) => { clearTimeout(timer); if (!fullscreen) timer = setTimeout(fn, ms); };
     async function verified(entry) {
       const child = await client.getPublicOutput(entry.outputId);
       const g = child.presentation?.geometry;
@@ -246,7 +282,7 @@
         }
       } catch (_) { /* The output remains visible without theme observation. */ }
     }
-    async function show(nextIndex) {
+    async function show(nextIndex, expand = false) {
       if (cancelled) return;
       const ticket = ++epoch, entry = segment.entries[nextIndex];
       try {
@@ -274,8 +310,11 @@
         schedule(() => show(following),
           (Math.max(entry.seconds, segment.entries.length === 1 ? 60 : 5) + (firstPage ? root.EduvizePageTiming.extra() : 0)) * 1000);
         if (presentation?.interaction === 'interactive') watchActivity(frame, () => {
-          if (!cancelled && active === frame) schedule(() => show(following), interactionIdleSeconds * 1000);
+          if (cancelled || active !== frame) return;
+          if (fullscreen?.frame === frame) resetFullscreenTimer();
+          else schedule(() => show(following), interactionIdleSeconds * 1000);
         });
+        if (expand) openFullscreen(box, frame, geometry);
         firstPage = false;
       } catch (error) {
         if (!cancelled && ticket === epoch) {
@@ -289,8 +328,17 @@
       }
     }
     show(0);
-    return { select(id) { const position = segment.entries.findIndex(entry => entry.outputId === id);
-        if (position >= 0) { clearTimeout(timer); void show(position); } },
+    return { select(id, expand = false) { const position = segment.entries.findIndex(entry => entry.outputId === id);
+        if (position < 0) return;
+        if (position === index && active) {
+          if (expand) openFullscreen(box, active, geometry);
+          else schedule(() => show((index + 1) % segment.entries.length), segment.entries[index].seconds * 1000);
+          return;
+        }
+        clearTimeout(timer); void show(position, expand);
+      },
+      pause() { clearTimeout(timer); },
+      resume() { if (!cancelled && index >= 0) schedule(() => show((index + 1) % segment.entries.length), segment.entries[index].seconds * 1000); },
       stop() { cancelled = true; ++epoch; clearTimeout(timer); box.querySelectorAll('iframe').forEach(discard); box.replaceChildren(); } };
   }
   function renderConfig(raw, nextRevision) {

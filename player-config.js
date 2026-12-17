@@ -17,7 +17,7 @@
   let groups = [];
   const APP_SETTINGS = {
     news: '/aktuality/config', documents: '/config', menu: '/jidelnicek/config.html',
-    gallery: '/eduvize-styly/fotogalerie/config.html', transport: '/eduvize-jizdni-rady/config.html',
+    gallery: '/eduvize-fotogalerie/config.html', transport: '/eduvize-jizdni-rady/config.html',
     wisdom: '/eduvize-moudrost-dne/config.html', weather: '/pocasi/config',
     'day-progress': '/prubeh-dne/config.html', 'school-calendar': '/eduvize-skolni-kalendar/config.html',
     'school-systems': '/skolni-systemy/config.html', holidays: '/eduvize-svatky/config.html'
@@ -74,11 +74,17 @@
     const link = document.createElement('a');
     link.href = settingsUrl(appId, segmentId);
     link.textContent = label;
-    // The administration normalizes target=_blank to _self. Navigate the full
-    // document so the destination app also replaces the Player header and icon.
     link.addEventListener('click', event => {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
+      try {
+        if (root.parent !== root && root.top.location.origin === location.origin &&
+            root.top.location.pathname === '/eduvize-styly/aplikace.html') {
+          root.top.postMessage({ type: 'eduvize-open-application-editor', appPath: new URL(link.href).pathname,
+            segment: segmentId ? { orientation: config.orientation, style: config.layoutId, block: segmentId } : null }, location.origin);
+          return;
+        }
+      } catch (_) { /* A standalone editor still has its own complete page. */ }
       root.top.location.assign(link.href);
     });
     return link;
@@ -162,6 +168,26 @@
     const group = groups.find(value => value.key === data.key);
     return group?.links.find(item => compatible(item, segmentId)) || null;
   }
+  function chooseInteraction(items) {
+    return new Promise(resolve => {
+      const dialog = document.createElement('dialog');
+      dialog.className = 'player-choice-dialog';
+      const title = document.createElement('h2'); title.textContent = 'Kterou verzi vložit?';
+      const hint = document.createElement('p'); hint.textContent = 'Pro tento segment jsou publikované obě verze.';
+      const actions = document.createElement('div'); actions.className = 'player-choice-actions';
+      for (const interaction of ['display', 'interactive']) {
+        const item = items.find(value => value.presentation.interaction === interaction);
+        if (!item) continue;
+        const choice = document.createElement('button'); choice.type = 'button';
+        choice.textContent = interaction === 'interactive' ? 'Interaktivní' : 'Pouze zobrazování';
+        choice.onclick = () => { resolve(item); dialog.close(); };
+        actions.append(choice);
+      }
+      dialog.append(title, hint, actions);
+      dialog.onclose = () => { resolve(null); dialog.remove(); };
+      document.body.append(dialog); dialog.showModal();
+    });
+  }
   function canPlace(data, segmentId) {
     const target = config.segments[segmentId - 1];
     if (!target) return false;
@@ -175,7 +201,7 @@
     if (data.kind !== 'group') return canPlace(data, segmentId);
     return sourceAllowed(groups.find(group => group.key === data.key), segmentId);
   }
-  function place(data, segmentId, at = null) {
+  async function place(data, segmentId, at = null) {
     if (!canPlace(data, segmentId)) {
       const source = groups.find(value => value.key === data?.key);
       const message = source && sourceAllowed(source, segmentId) ?
@@ -194,7 +220,10 @@
     let index = at === null ? (data.kind === 'entry' ? target.entries.length : 0) : at;
     let entry;
     if (data.kind === 'catalog' || data.kind === 'group') {
-      const item = itemForDrop(data, segmentId);
+      const variants = data.kind === 'group' ? groups.find(group => group.key === data.key)?.links.filter(item => compatible(item, segmentId)) || [] : [];
+      const item = new Set(variants.map(value => value.presentation.interaction)).size > 1 ?
+        await chooseInteraction(variants) : itemForDrop(data, segmentId);
+      if (!item || !compatible(item, segmentId) || target.entries.length >= 20) return;
       entry = { appId: item.appId, outputId: item.id, seconds: 30 };
     } else if (data.kind === 'entry') {
       const source = config.segments[data.segmentId - 1];
@@ -277,6 +306,7 @@
         card.dataset.sourceKey = source.key; card.open = expanded.has(source.key);
         card.classList.toggle('is-incompatible', !ready);
         const head = document.createElement('summary'); head.className = 'player-source-heading';
+        head.title = 'Přetažení celé karty vloží nejnovější vhodný odkaz. Konkrétní variantu vyberte po rozbalení.';
         head.draggable = ready;
         head.ondragstart = event => dragStart(event, data);
         card.ondragend = () => { dragging = null; card.classList.remove('is-dragging'); };
@@ -288,6 +318,10 @@
         const links = document.createElement('div'); links.className = 'player-available-links';
         for (const item of source.links) {
           const line = document.createElement('div'); line.className = 'player-available-link';
+          const linkData = { kind: 'catalog', id: item.id };
+          line.draggable = true;
+          line.ondragstart = event => dragStart(event, linkData);
+          line.ondragend = () => { dragging = null; line.classList.remove('is-dragging'); };
           const description = document.createElement('div'); description.className = 'player-link-meta';
           const g = item.presentation.geometry;
           const preview = document.createElement('span'); preview.className = 'player-link-preview edu-link-preview';
@@ -324,7 +358,7 @@
             const line = document.createElement('small'); line.textContent = fact; caption.append(line);
           }
           description.append(preview, caption);
-          line.append(description); links.append(line);
+          line.append(description, touchGrip(linkData)); links.append(line);
         }
         const actions = document.createElement('div'); actions.className = 'player-source-actions';
         const create = settingsLink(appId, null, 'Vytvořit další výstup →');
@@ -454,7 +488,9 @@
     catalog = found; groups = model.libraryGroups(found);
     for (const segment of config.segments) for (const entry of segment.entries) {
       const source = groups.find(group => group.members.some(item => item.id === entry.outputId));
-      const latest = source?.links.find(item => compatible(item, segment.id));
+      const current = source?.members.find(item => item.id === entry.outputId);
+      const latest = source?.links.find(item => compatible(item, segment.id) &&
+        item.presentation.interaction === current?.presentation.interaction);
       if (latest) entry.outputId = latest.id;
     }
     catalogState = 'ready'; catalogMessage = '';

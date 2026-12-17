@@ -1,0 +1,84 @@
+(function () {
+  'use strict';
+  const outputId = new URL(location.href).searchParams.get('screen');
+  const ID = /^[a-f0-9]{32}$/;
+  const $ = id => document.getElementById(id);
+  const key = 'eduvize-player-controller:' + outputId;
+  let publication = null, session = null, timer = 0;
+  const names = { news: 'Aktuality', documents: 'Dokumenty', gallery: 'Fotogalerie', weather: 'Počasí', menu: 'Jídelníček',
+    transport: 'Jízdní řády', 'day-progress': 'Průběh dne', 'school-calendar': 'Školní kalendář', 'school-systems': 'Školní systémy',
+    wisdom: 'Moudrost dne', holidays: 'Svátky' };
+  function say(message, error = false) { $('status').textContent = message; $('status').classList.toggle('error', error); }
+  async function api(path, body, credential) {
+    const response = await fetch('/api/player-remote' + path, { method: body === undefined ? 'GET' : 'POST', cache: 'no-store',
+      headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(credential ? { Authorization: 'Bearer ' + credential } : {}) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    if (!response.ok) throw Error((await response.json().catch(() => null))?.detail || 'Spojení není dostupné.');
+    return response.json();
+  }
+  function showControls() { $('pairing').hidden = true; $('controls').hidden = false; say('Telefon je připojený.'); }
+  function showPairing(message) { session = null; localStorage.removeItem(key); $('pairing').hidden = false; $('controls').hidden = true; say(message, true); }
+  async function load() {
+    if (!ID.test(outputId || '')) throw Error('Neplatný štítek obrazovky.');
+    const response = await fetch('/api/public/v1/outputs/' + outputId, { cache: 'no-store' });
+    if (!response.ok) throw Error('Publikovaná obrazovka není dostupná.');
+    publication = await response.json();
+    if (publication.appId !== 'player') throw Error('Štítek nepatří Přehrávači.');
+    const host = $('sources'); host.replaceChildren();
+    for (const segment of publication.payload.segments || []) {
+      if (!segment.entries?.length) continue;
+      const section = document.createElement('section');
+      const title = document.createElement('h2'); title.textContent = 'Plocha ' + segment.id; title.style.fontSize = '1rem'; section.append(title);
+      const grid = document.createElement('div'); grid.className = 'grid';
+      for (const entry of segment.entries) {
+        const button = document.createElement('button'); button.type = 'button';
+        button.textContent = names[entry.appId] || 'Obsah';
+        button.onclick = () => select('s' + segment.id + ':' + entry.outputId, button);
+        grid.append(button);
+      }
+      section.append(grid); host.append(section);
+    }
+    try { session = JSON.parse(localStorage.getItem(key) || 'null'); } catch (_) { session = null; }
+    if (session?.controller) { try { await state(); showControls(); } catch (_) { showPairing('Spojení skončilo. Požádejte o nový kód.'); } }
+  }
+  async function state() {
+    if (!session) return;
+    const value = await api('/sessions/' + encodeURIComponent(session.id) + '/state', undefined, session.controller);
+    if (value.snapshot?.revision !== String(publication.publishedRevision)) throw Error('Publikace se změnila.');
+  }
+  async function select(id, button) {
+    if (!session) return;
+    button.disabled = true;
+    try {
+      await api('/sessions/' + encodeURIComponent(session.id) + '/commands', {
+        id, revision: String(publication.publishedRevision), requestId: crypto.randomUUID()
+      }, session.controller);
+      say('Obsah byl vybrán.');
+    } catch (error) { say(error.message, true); }
+    finally { button.disabled = false; }
+  }
+  $('request').onclick = async () => {
+    $('request').disabled = true;
+    try { await api('/request-code', { outputId, publishedRevision: publication.publishedRevision }); say('Kód je zobrazený na obrazovce.'); $('code').focus(); }
+    catch (error) { say(error.message, true); }
+    finally { $('request').disabled = false; }
+  };
+  $('join').onclick = async () => {
+    const code = $('code').value.trim();
+    if (!/^[0-9]{8}$/.test(code)) { say('Zadejte osm číslic z obrazovky.', true); return; }
+    $('join').disabled = true;
+    try {
+      const value = await api('/join-code', { outputId, code });
+      session = { id: value.session, controller: value.controller };
+      localStorage.setItem(key, JSON.stringify(session)); showControls();
+    } catch (error) { say(error.message, true); }
+    finally { $('join').disabled = false; }
+  };
+  $('leave').onclick = async () => {
+    try { await api('/sessions/' + encodeURIComponent(session.id) + '/leave', {}, session.controller); } catch (_) { /* Local disconnect is enough. */ }
+    showPairing('Telefon byl odpojen.');
+  };
+  load().then(() => { timer = setInterval(() => { if (session) state().catch(() => showPairing('Spojení skončilo. Požádejte o nový kód.')); }, 5000); })
+    .catch(error => say(error.message, true));
+  addEventListener('pagehide', () => clearInterval(timer), { once: true });
+})();

@@ -37,6 +37,8 @@
   function savedActions() {
     $('existing').disabled = busy;
     for (const id of ['new', 'rename', 'duplicate', 'delete']) $(id).disabled = busy || id !== 'new' && !outputId;
+    $('print-label').hidden = !outputId || $('open').hidden;
+    if (!$('print-label').hidden) $('print-label').href = 'player-label.html?screen=' + encodeURIComponent(outputId);
   }
   function selectSaved(id, name) {
     savedNames.set(id, name || 'Přehrávač');
@@ -471,6 +473,7 @@
     $('open').hidden = current.state !== 'published';
     $('copy').disabled = current.state !== 'published';
     if (current.state === 'published') $('open').href = current.url;
+    savedActions();
     render(); note('Přehrávač byl načten.');
   }
   async function loadCatalog(epoch) {

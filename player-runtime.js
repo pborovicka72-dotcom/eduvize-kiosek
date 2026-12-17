@@ -19,7 +19,7 @@
     } catch (_) { /* Keep the safe default during a temporary outage. */ }
   }
   function report(message) { status.textContent = message; status.hidden = !message; }
-  function discard(frame) { frame?._surfaceObserver?.disconnect(); frame?._activityObservers?.forEach(observer => observer.disconnect()); frame?.remove(); }
+  function discard(frame) { frame?._cancelLoad?.(); frame?._surfaceObserver?.disconnect(); frame?._activityObservers?.forEach(observer => observer.disconnect()); frame?.remove(); }
   function watchActivity(frame, onActivity) {
     try {
       const observed = new WeakSet();
@@ -68,8 +68,9 @@
     const bleed = Math.ceil(2 / scale);
     box.style.width = width + bleed + 'px';
     box.style.height = height + bleed + 'px';
-    const frame = box.querySelector('iframe.player-frame');
-    if (frame) frame.style.transform = 'scale(' + (width + bleed) / width + ',' + (height + bleed) / height + ')';
+    box.querySelectorAll('iframe.player-frame').forEach(frame => {
+      frame.style.transform = 'scale(' + (width + bleed) / width + ',' + (height + bleed) / height + ')';
+    });
   }
   function size() {
     if (!currentConfig) return;
@@ -125,12 +126,44 @@
       frame.setAttribute('allow', 'autoplay');
       frame.setAttribute('referrerpolicy', 'no-referrer');
       const loaded = new Promise((resolve, reject) => {
-        const watchdog = setTimeout(() => reject(Error('Načítání výstupu trvá příliš dlouho.')), 20000);
+        let readinessObserver, settled = false;
+        const contentReady = doc => {
+          const html = doc.documentElement;
+          if (html.dataset.eduOutputContentReady !== '1') return false;
+          // A few adapters start their live-data read in onReady. Their own
+          // visual readiness must also finish before the frame can be shown.
+          if (entry.appId === 'menu') return html.dataset.menuPublicReady === 'ready';
+          if (entry.appId === 'news') return !html.hasAttribute('data-news-pending') &&
+            !doc.getElementById('news-stage')?.hidden;
+          if (entry.appId === 'documents') return html.dataset.eduOutputReady === 'true' &&
+            !doc.getElementById('documentLoading')?.getClientRects().length;
+          if (entry.appId === 'transport') return !!doc.getElementById('rows');
+          if (entry.appId === 'school-systems') return html.dataset.eduOutputReady === 'true';
+          return true;
+        };
+        const finish = (error) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(watchdog);
+          readinessObserver?.disconnect();
+          if (error) reject(error);
+          else root.requestAnimationFrame(() => root.requestAnimationFrame(() => resolve(frame)));
+        };
+        const watchdog = setTimeout(() => finish(Error('Načítání výstupu trvá příliš dlouho.')), 20000);
+        frame._cancelLoad = () => finish(Error('Načítání výstupu bylo zastaveno.'));
         frame.onload = () => {
           try { if (frame.contentWindow.location.href === 'about:blank') return; } catch (_) { /* Renderer may deny DOM access. */ }
-          clearTimeout(watchdog); resolve(frame);
+          try {
+            const html = frame.contentDocument?.documentElement;
+            if (!html) throw Error('Výstup nemá dostupný dokument.');
+            if (contentReady(frame.contentDocument)) { finish(); return; }
+            readinessObserver = new MutationObserver(() => {
+              if (contentReady(frame.contentDocument)) finish();
+            });
+            readinessObserver.observe(html, { attributes: true, childList: true, subtree: true });
+          } catch (error) { finish(error); }
         };
-        frame.onerror = () => { clearTimeout(watchdog); reject(Error('Výstup se nenačetl.')); };
+        frame.onerror = () => finish(Error('Výstup se nenačetl.'));
       });
       box.append(frame);
       frame.src = model.renderer(entry.appId, entry.outputId);
@@ -189,6 +222,7 @@
         prepared.delete(nextIndex);
         // The next frame is already laid out and loaded while the old one is visible.
         syncFrameSurface(frame);
+        frame.dataset.interactive = String(presentation?.interaction === 'interactive');
         frame.classList.remove('player-frame--loading');
         const previous = active;
         active = frame; index = nextIndex;

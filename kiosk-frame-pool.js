@@ -3,6 +3,11 @@
  const base=()=>document.getElementById('contentFrame');
  const entries=new Map();
  let active=null,revision='',queue=[],running=0;
+ // A signage-sized publication runs inside a scaled viewport on phones.
+ // Hidden 4K documents can exhaust mobile WebKit before a button is opened.
+ function constrainedHost(){
+  try{return (root.top||root).innerWidth<=900;}catch{return root.innerWidth<=900;}
+ }
  const eligible=item=>['app','document','image','url','page'].includes(item.type);
  const key=item=>item.id||[item.type,item.target,item.appUrl].join(':');
  const signature=item=>JSON.stringify([item.type,item.target,item.appUrl,item.previewError]);
@@ -49,6 +54,11 @@
   }
  }
  function warm(items,resolve,readyCheck=()=>true){
+  if(constrainedHost()){
+   queue=[];
+   for(const entry of [...entries.values()])if(entry!==active)remove(entry);
+   return;
+  }
   const wanted=new Set(items.filter(eligible).map(key));
   for(const entry of entries.values())if(entry!==active&&(!wanted.has(entry.key)||entry.signature!==signature(items.find(item=>key(item)===entry.key))))remove(entry);
   for(const item of items){

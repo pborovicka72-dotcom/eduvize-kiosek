@@ -185,7 +185,7 @@ async function wrap(id){
  frame.style.width=width+'px';frame.style.height=height+'px';document.body.style.overflow='hidden';const fit=()=>{frame.style.transform='scale('+Math.min(innerWidth/width,innerHeight/height)+')';};fit();root.addEventListener('resize',fit);
  const config=current.projection.config;
  const home=config.pages?.find(page=>page.id==='home');
- const waitForInitialContent=config.menuLayout!==false&&home?.buttons?.some(button=>button.type==='app'&&button.target===config.defaultApp);
+ const waitForInitialContent=(root.top||root).innerWidth>900&&config.menuLayout!==false&&home?.buttons?.some(button=>button.type==='app'&&button.target===config.defaultApp);
  const started=performance.now();const reveal=()=>{
   if(stopped||!frame.isConnected){loading.remove();return;}
   try{const inner=frame.contentDocument,publicationState=inner?.documentElement?.dataset.kioskPublicationState;

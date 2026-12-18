@@ -34,6 +34,8 @@ async function verifiedChild(button,s){
 }
 function warmAll(){
  if(stopped||!current)return;
+ // On phones, only the opened child needs data and theme requests.
+ try{if((root.top||root).innerWidth<=900)return;}catch{if(root.innerWidth<=900)return;}
  const s=current.snapshot,priority={'school-systems':0,weather:1,news:2,transport:3,'school-calendar':4,gallery:5,menu:6,documents:7,holidays:8,wisdom:9,'day-progress':10},buttons=s.payload.pages.flatMap(p=>p.buttons).filter(b=>b.type==='child-output'&&policies[b.appId]).sort((a,b)=>(priority[a.appId]??20)-(priority[b.appId]??20));
  const active=()=>!stopped&&current?.snapshot.publishedRevision===s.publishedRevision;
  const run=async(items,work,concurrency)=>{let cursor=0;await Promise.all(Array.from({length:Math.min(concurrency,items.length)},async()=>{while(active()&&cursor<items.length){const item=items[cursor++];try{await work(item);}catch{} }}));};

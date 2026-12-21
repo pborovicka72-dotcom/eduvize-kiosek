@@ -2,6 +2,13 @@
 (function(root){'use strict';
 const ID=/^[a-f0-9]{32}$/,KEY=/^[a-zA-Z0-9_-]{1,64}$/;
 function fail(message){throw Error(message);}
+function mediaPresentation(snapshot,entry,origin){
+ if(!ID.test(snapshot?.id||'')||!ID.test(entry?.id||'')||entry.url!=='/api/public/v1/outputs/'+snapshot.id+'/media/'+entry.id)fail('Invalid scoped Kiosk media');
+ if(entry.mime!=='application/pdf')return {url:new URL(entry.url,origin).href,sandbox:''};
+ const viewer=new URL('/eduvize-kiosek/document-viewer.html',origin);
+ viewer.searchParams.set('edu-output',snapshot.id);viewer.searchParams.set('media',entry.id);
+ return {url:viewer.href,sandbox:'allow-scripts allow-same-origin'};
+}
 function create(snapshot,{origin,canonicalSlot}){
  if(snapshot?.schemaVersion!==1||snapshot.appId!=='kiosk'||!ID.test(snapshot.id||'')||!Number.isSafeInteger(snapshot.publishedRevision)||snapshot.publishedRevision<1)fail('Invalid canonical Kiosk snapshot');
  canonicalSlot(snapshot.presentation);
@@ -27,7 +34,7 @@ function create(snapshot,{origin,canonicalSlot}){
   if(b.type==='child-output'){if(!ID.test(b.refId||''))fail('Invalid child reference');return {...b,type:'app',target:b.appId,publicationRef:b.refId};}
   if(b.type==='documents-library'){if(!ID.test(b.publicProfile||''))fail('Invalid documents profile');return {...b,type:'app',target:'documents'};}
   if(b.type==='external'){const u=new URL(b.url);if(u.protocol!=='https:'||u.username||u.password||u.hash||!b.policyId)fail('Invalid published external action');return {...b,type:'url',target:u.href,publicationExternal:b.policyId};}
-  if(b.type==='media'){const entry=media.get(b.mediaId);if(!entry)fail('Unknown media');if(entry.mime==='application/pdf'){const viewer=new URL('/eduvize-kiosek/document-viewer.html',origin);viewer.searchParams.set('edu-output',source.id);viewer.searchParams.set('media',entry.id);return {...b,type:'document',target:viewer.href};}return {...b,type:'image',target:image(b.mediaId)};}
+  if(b.type==='media'){const entry=media.get(b.mediaId);if(!entry)fail('Unknown media');if(entry.mime==='application/pdf')return {...b,type:'document',target:mediaPresentation(source,entry,origin).url};return {...b,type:'image',target:image(b.mediaId)};}
   if(b.type==='unassigned-document')return {...b,type:'document',target:new URL('/eduvize-kiosek/document-unassigned.html',origin).href};
   fail('Unsupported canonical action');
  })}));
@@ -41,5 +48,5 @@ function create(snapshot,{origin,canonicalSlot}){
  return Object.freeze({config,identity:Object.freeze({outputId:source.id,publishedRevision:source.publishedRevision}),remoteItems,
   remoteSnapshot(visible,revision){const items=remoteItems(visible);return {title:String(p.title||'Kiosek').slice(0,100),items,revision:revision(items)};}});
 }
-root.EduvizeKioskNativePublication=Object.freeze({create});
+root.EduvizeKioskNativePublication=Object.freeze({create,mediaPresentation});
 })(typeof window==='undefined'?globalThis:window);

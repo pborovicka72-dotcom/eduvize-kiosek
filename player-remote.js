@@ -81,7 +81,7 @@
   }
   $('request').onclick = async () => {
     $('request').disabled = true;
-    try { await api('/request-code', { outputId, publishedRevision: publication.publishedRevision }); say('Kód je zobrazený na obrazovce.'); $('code').focus(); }
+    try { await api('/request-code', { outputId, publishedRevision: publication.publishedRevision }); say('Požadavek byl odeslán. Vyčkejte, až se kód zobrazí na obrazovce.'); $('code').focus(); }
     catch (error) { say(error.message, true); }
     finally { $('request').disabled = false; }
   };

@@ -11,6 +11,10 @@
   let revision = 0, players = [], currentConfig = null, stopped = false;
   let fullscreen = null, fullscreenTimer = 0;
   let remoteSession = null, remoteAck = 0, remotePoll = 0, remoteBusy = false;
+  const remoteKey = 'eduvize-player-remote:' + outputId;
+  function storedSession() { try { return sessionStorage.getItem(remoteKey); } catch (_) { return null; } }
+  function storeSession(value) { try { sessionStorage.setItem(remoteKey, JSON.stringify(value)); } catch (_) { /* The live connection remains in memory. */ } }
+  function discardSession() { try { sessionStorage.removeItem(remoteKey); } catch (_) { /* Storage may be unavailable on a panel. */ } }
   const pairHost = document.getElementById('player-pair-code');
   const pairDigits = document.getElementById('player-pair-digits');
   async function remoteRequest(path, body, credential) {
@@ -25,12 +29,12 @@
     remoteBusy = true;
     try {
     if (!remoteSession) {
-      const saved = sessionStorage.getItem('eduvize-player-remote:' + outputId);
+      const saved = storedSession();
       if (saved) { try { remoteSession = JSON.parse(saved); } catch (_) { /* Start anew. */ } }
       if (!remoteSession || remoteSession.revision !== revision) {
         remoteSession = await remoteRequest('/sessions', { outputId, publishedRevision: revision });
         remoteSession.revision = revision;
-        sessionStorage.setItem('eduvize-player-remote:' + outputId, JSON.stringify(remoteSession));
+        storeSession(remoteSession);
         remoteAck = 0;
       }
     }
@@ -51,7 +55,7 @@
     } catch (error) {
       if ([401, 404, 410].includes(error.status)) {
         remoteSession = null;
-        sessionStorage.removeItem('eduvize-player-remote:' + outputId);
+        discardSession();
         pairHost.hidden = true;
       }
     } finally { remoteBusy = false; }

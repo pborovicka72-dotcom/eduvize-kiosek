@@ -28,6 +28,17 @@
   function button(label, action, disabled = false) {
     const el = document.createElement('button'); el.type = 'button'; el.textContent = label; el.disabled = disabled; el.onclick = action; return el;
   }
+  function interactionIcon(interaction) {
+    const interactive = interaction === 'interactive';
+    const label = interactive ? 'Interaktivní verze' : 'Běžná verze – pouze zobrazování';
+    const icon = document.createElement('span'); icon.className = 'player-lane-interaction';
+    icon.dataset.interaction = interactive ? 'interactive' : 'display';
+    icon.title = label; icon.setAttribute('role', 'img'); icon.setAttribute('aria-label', label);
+    icon.innerHTML = interactive ?
+      '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12V5a2 2 0 0 1 4 0v5l2-1 5 3v5l-3 4h-6l-6-7a2 2 0 0 1 3-2l1 1M3 5H1M5 2V0M2 9l-2 1"/></svg>' :
+      '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v13H3zM8 21h8M12 17v4"/></svg>';
+    return icon;
+  }
   function compatible(item, segmentId, state = config) {
     const p = item.presentation, g = p?.geometry;
     return p?.mode === 'web' || (p?.mode === 'nsp' && g?.registryId === 'nsp-4k' &&
@@ -304,6 +315,7 @@
         row.ondragend = () => { dragging = null; row.classList.remove('is-over'); };
         dragTarget(row, rect.id, index);
         row.append(touchGrip({ kind: 'entry', segmentId: rect.id, index }));
+        if (item?.presentation?.interaction) row.append(interactionIcon(item.presentation.interaction));
         const select = button((index + 1) + '. ' + (item?.label || 'Nedostupný výstup'), () => {
           selectedItem = { segmentId: rect.id, index }; render();
         });

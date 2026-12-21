@@ -119,6 +119,8 @@
 .player-lane-empty{margin:0;color:var(--edu-admin-muted);font-size:13px}
 .player-lane-entry{display:flex;align-items:center;gap:7px;min-width:0;margin-top:6px;padding:6px 8px;border:1px solid var(--edu-admin-border);border-radius:var(--edu-admin-control-radius);background:var(--edu-admin-surface);cursor:grab}
 .player-lane-entry.is-selected{border-color:var(--edu-admin-accent)}
+.player-lane-interaction{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;border:1px solid var(--edu-admin-border);border-radius:8px;background:var(--edu-admin-secondary);color:var(--edu-admin-primary)}
+.player-lane-interaction svg{display:block;width:19px;height:19px}
 .player-lane-select{flex:1;min-width:0;padding:4px;text-align:left;overflow-wrap:anywhere;cursor:pointer}
 .ev-admin .player-canvas-card .player-lane-select{min-height:30px!important;border:0!important;background:transparent!important;color:var(--edu-admin-ink)!important;font-size:13px!important}
 .player-lane-entry small{flex:none;color:var(--edu-admin-muted)}

@@ -195,7 +195,11 @@ async function wrap(id){
  frame.style.width=width+'px';frame.style.height=height+'px';document.body.style.overflow='hidden';const fit=()=>{frame.style.transform=root.EduvizeNSPViewportFit.transform(innerWidth,innerHeight,width,height);};fit();root.addEventListener('resize',fit);
  const config=current.projection.config;
  const home=config.pages?.find(page=>page.id==='home');
- const waitForInitialContent=(root.top||root).innerWidth>900&&config.menuLayout!==false&&home?.buttons?.some(button=>button.type==='app'&&button.target===config.defaultApp);
+ // NSP embeds the published page inside a cross-origin preview/player frame.
+ // Reading top.innerWidth there throws before the verified kiosk can appear.
+ let viewportWidth=root.innerWidth;
+ try{viewportWidth=(root.top||root).innerWidth;}catch{}
+ const waitForInitialContent=viewportWidth>900&&config.menuLayout!==false&&home?.buttons?.some(button=>button.type==='app'&&button.target===config.defaultApp);
  const started=performance.now();const reveal=()=>{
   if(stopped||!frame.isConnected){loading.remove();return;}
   try{const inner=frame.contentDocument,publicationState=inner?.documentElement?.dataset.kioskPublicationState;

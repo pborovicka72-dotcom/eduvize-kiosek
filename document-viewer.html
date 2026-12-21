@@ -3,7 +3,7 @@
 <title>Dokument · Eduvize</title>
 <style>
   :root{font-family:Arial,sans-serif;color:#263c43;background:#edf3f4}
-  *{box-sizing:border-box}body{margin:0;height:100dvh;display:grid;grid-template-rows:minmax(0,1fr) auto}
+  *{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;height:100dvh;display:grid;grid-template-rows:minmax(0,1fr) auto}
   main{min-height:0;display:grid;place-items:center;overflow:auto;padding:1rem}
   canvas{display:block;max-width:100%;max-height:100%;background:white;box-shadow:0 2px 12px #20394030}
   #status{font-size:1.15rem;text-align:center;padding:1rem}
@@ -19,7 +19,7 @@
  const id=/^[a-f0-9]{32}$/,q=new URLSearchParams(location.search),output=q.get('edu-output'),media=q.get('media');
  const view=document.getElementById('view'),status=document.getElementById('status'),footer=document.querySelector('footer'),prev=document.getElementById('previous'),next=document.getElementById('next'),position=document.getElementById('position');
  let pdf=null,pageNumber=1,renderTask=null,renderVersion=0;
- function error(message){status.textContent=message;status.hidden=false;footer.hidden=true;view.querySelector('canvas')?.remove();}
+ function error(message){status.textContent=message;status.hidden=false;footer.hidden=true;view.replaceChildren(status);}
  async function render(){if(!pdf)return;const version=++renderVersion;if(renderTask){renderTask.cancel();try{await renderTask.promise}catch{}renderTask=null;}
   const page=await pdf.getPage(pageNumber);if(version!==renderVersion)return;
   const sample=page.getViewport({scale:1}),space=view.getBoundingClientRect(),width=Math.max(1,space.width-32),height=Math.max(1,space.height-32),scale=Math.min(width/sample.width,height/sample.height),pixelRatio=Math.min(devicePixelRatio||1,2);

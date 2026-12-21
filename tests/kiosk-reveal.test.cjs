@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const id='a'.repeat(32),origin='https://test.skola.eduvize.cz';
 
-test('NSP kiosk reveals verified menu when its default child remains loading',async()=>{
+test('NSP kiosk reveals verified menu inside a cross-origin host when its default child remains loading',async()=>{
  let now=0,removed=false,frame,clock=0;
  const timers=new Map();
  const classList={contains:name=>name==='frame-open'||name==='frame-loading',toggle(){}};
@@ -24,7 +24,7 @@ test('NSP kiosk reveals verified menu when its default child remains loading',as
   EduvizeKioskNativePublication:{create:()=>({config})},EduvizeOutputModes:{},EduvizeOutputActions:{canonicalSlot:()=>{}},
   EduvizeNSPLayouts:{layouts:{landscape:{1:[[1920,1080]]}}},EduvizeNSPViewportFit:{transform:()=>''},
   EduvizeOutputRuntime:{start:()=>({stop(){}})}};
- root.top=root;root.parent=root;
+ root.top={get innerWidth(){throw Error('Blocked cross-origin parent window');}};root.parent=root;
  const context={window:root,document,location:root.location,performance:root.performance,innerWidth:1920,innerHeight:1080,URL,URLSearchParams,structuredClone,
   setTimeout:root.setTimeout.bind(root),clearTimeout:root.clearTimeout.bind(root),ResizeObserver:class{},console};
  vm.createContext(context);vm.runInContext(fs.readFileSync(__dirname+'/../kiosk-canonical-runtime.js','utf8'),context);

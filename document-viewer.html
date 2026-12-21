@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dokument · Eduvize</title>
+<style>
+  :root{font-family:Arial,sans-serif;color:#263c43;background:#edf3f4}
+  *{box-sizing:border-box}body{margin:0;height:100dvh;display:grid;grid-template-rows:minmax(0,1fr) auto}
+  main{min-height:0;display:grid;place-items:center;overflow:auto;padding:1rem}
+  canvas{display:block;max-width:100%;max-height:100%;background:white;box-shadow:0 2px 12px #20394030}
+  #status{font-size:1.15rem;text-align:center;padding:1rem}
+  footer{display:flex;align-items:center;justify-content:center;gap:1rem;background:#fff;padding:.65rem;min-height:3.8rem}
+  button{border:0;border-radius:.5rem;background:#dce9ea;color:#2d4d55;font:600 1rem Arial,sans-serif;padding:.65rem 1rem;cursor:pointer}
+  button:disabled{opacity:.42;cursor:default}#position{min-width:5rem;text-align:center;font-weight:600}
+</style>
+<script src="/eduvize-styly/design-system/vendor/pdfjs-3.11.174/pdf.min.js" defer></script>
+</head><body><main id="view"><p id="status" role="status">Načítám dokument…</p></main>
+<footer hidden><button id="previous" type="button" aria-label="Předchozí strana">← Předchozí</button><span id="position"></span><button id="next" type="button" aria-label="Další strana">Další →</button></footer>
+<script>
+(function(){'use strict';
+ const id=/^[a-f0-9]{32}$/,q=new URLSearchParams(location.search),output=q.get('edu-output'),media=q.get('media');
+ const view=document.getElementById('view'),status=document.getElementById('status'),footer=document.querySelector('footer'),prev=document.getElementById('previous'),next=document.getElementById('next'),position=document.getElementById('position');
+ let pdf=null,pageNumber=1,renderTask=null,renderVersion=0;
+ function error(message){status.textContent=message;status.hidden=false;footer.hidden=true;view.querySelector('canvas')?.remove();}
+ async function render(){if(!pdf)return;const version=++renderVersion;if(renderTask){renderTask.cancel();try{await renderTask.promise}catch{}renderTask=null;}
+  const page=await pdf.getPage(pageNumber);if(version!==renderVersion)return;
+  const sample=page.getViewport({scale:1}),space=view.getBoundingClientRect(),width=Math.max(1,space.width-32),height=Math.max(1,space.height-32),scale=Math.min(width/sample.width,height/sample.height),pixelRatio=Math.min(devicePixelRatio||1,2);
+  const viewport=page.getViewport({scale:scale*pixelRatio}),canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);canvas.style.width=Math.floor(viewport.width/pixelRatio)+'px';canvas.style.height=Math.floor(viewport.height/pixelRatio)+'px';
+  renderTask=page.render({canvasContext:canvas.getContext('2d',{alpha:false}),viewport});
+  try{await renderTask.promise;if(version!==renderVersion)return;view.replaceChildren(canvas);position.textContent=pageNumber+' / '+pdf.numPages;prev.disabled=pageNumber===1;next.disabled=pageNumber===pdf.numPages;}catch(e){if(e?.name!=='RenderingCancelledException')error('Stránku dokumentu se nepodařilo zobrazit.')}finally{if(version===renderVersion)renderTask=null;}
+ }
+ function move(delta){const nextPage=Math.max(1,Math.min(pdf?.numPages||1,pageNumber+delta));if(nextPage!==pageNumber){pageNumber=nextPage;render();}}
+ prev.onclick=()=>move(-1);next.onclick=()=>move(1);addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='PageUp')move(-1);if(e.key==='ArrowRight'||e.key==='PageDown')move(1)});
+ let resizeTimer;new ResizeObserver(()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(pdf)render()},100)}).observe(view);
+ async function start(){if(!id.test(output||'')||!id.test(media||'')){error('Neplatný odkaz na dokument.');return;}
+  if(!window.pdfjsLib){error('Prohlížeč PDF není dostupný.');return;}
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc='/eduvize-styly/design-system/vendor/pdfjs-3.11.174/pdf.worker.min.js';
+  try{const response=await fetch('/api/public/v1/outputs/'+output+'/media/'+media,{cache:'no-store'});if(!response.ok||!response.headers.get('content-type')?.startsWith('application/pdf'))throw Error('PDF není dostupné');
+   pdf=await window.pdfjsLib.getDocument({data:await response.arrayBuffer(),isEvalSupported:false}).promise;footer.hidden=pdf.numPages<=1;await render();}
+  catch(e){console.error(e);error('Dokument se nepodařilo načíst.');}
+ }
+ if(document.readyState==='complete')start();else addEventListener('load',start,{once:true});
+})();
+</script></body></html>

@@ -273,7 +273,7 @@ async function resolveDetails(item,activate){
   url.searchParams.set('output','kiosk');
  }else if(button.type==='external'){url=new URL(button.url);sandbox='allow-scripts allow-forms';allow='';}
  else if(button.type==='unassigned-document'){url=new URL('/eduvize-kiosek/document-unassigned.html',location.origin);sandbox='';allow='';}
- else if(button.type==='media'){const m=s.media.find(m=>m.id===button.mediaId);if(!m||m.url!=='/api/public/v1/outputs/'+s.id+'/media/'+m.id)throw Error('Médium není součástí výstupu.');url=new URL(m.url,location.origin);sandbox='';allow='';}
+ else if(button.type==='media'){const m=s.media.find(m=>m.id===button.mediaId);if(!m||m.url!=='/api/public/v1/outputs/'+s.id+'/media/'+m.id)throw Error('Médium není součástí výstupu.');const presentation=root.EduvizeKioskNativePublication.mediaPresentation(s,m,location.origin);url=new URL(presentation.url);sandbox=presentation.sandbox;allow='';}
  else throw Error('Neplatná cílová akce.');
  if(ticket!==epoch||stopped)throw Error('Publikace se změnila.');
  const details={url,sandbox,allow,childPresentation};

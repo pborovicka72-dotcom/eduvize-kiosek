@@ -147,7 +147,7 @@
       const snapshot = await client.getPublicOutput(outputId);
       if (stopped) return;
       if (snapshot.appId !== 'player' || !Number.isSafeInteger(snapshot.publishedRevision)) throw Error('Neplatný výstup Přehrávače.');
-      if (snapshot.publishedRevision === revision) return;
+      if (snapshot.publishedRevision === revision) { report(''); return; }
       renderConfig(snapshot.payload, snapshot.publishedRevision);
     } catch (error) {
       if (stopped) return;

@@ -17,6 +17,7 @@
     'school-systems': '/skolni-systemy/published.html', holidays: '/eduvize-svatky/published.html'
   });
   const ID = /^[a-f0-9]{32}$/;
+  const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
   function fail(message) { throw new Error(message); }
   function layout(orientation, layoutId) {
     const registry = root.EduvizeNSPLayouts;
@@ -45,7 +46,7 @@
       return { id: segment.id, entries: segment.entries.map(entry => {
         if (!entry || Array.isArray(entry) || typeof entry !== 'object' ||
             Object.keys(entry).sort().join('|') !== 'appId|outputId|seconds' ||
-            !Object.hasOwn(APPS, entry.appId) || !ID.test(entry.outputId || '') ||
+            !hasOwn(APPS, entry.appId) || !ID.test(entry.outputId || '') ||
             !Number.isInteger(entry.seconds) || entry.seconds < 5 || entry.seconds > 3600)
           fail('Výstup musí mít aplikaci a dobu zobrazení 5–3600 sekund.');
         return { appId: entry.appId, outputId: entry.outputId, seconds: entry.seconds };
@@ -57,7 +58,7 @@
     return { version: 1, orientation, layoutId, segments: layout(orientation, layoutId).map(({ id }) => ({ id, entries: [] })) };
   }
   function renderer(appId, outputId, base = root.location.origin) {
-    if (!Object.hasOwn(RENDERERS, appId) || !ID.test(outputId || '')) fail('Neplatný publikovaný výstup.');
+    if (!hasOwn(RENDERERS, appId) || !ID.test(outputId || '')) fail('Neplatný publikovaný výstup.');
     const url = new URL(RENDERERS[appId], base);
     if (url.origin !== base) fail('Cizí adresa výstupu.');
     url.searchParams.set('edu-output', outputId);
@@ -65,7 +66,7 @@
   }
   function appSegmentAllowed(item, rect, orientation, layoutId) {
     const appId = item?.appId, presentation = item?.presentation;
-    if (!Object.hasOwn(APPS, appId) || !rect || !presentation || presentation.mode !== 'nsp') return false;
+    if (!hasOwn(APPS, appId) || !rect || !presentation || presentation.mode !== 'nsp') return false;
     const geometry = root.EduvizeNSPLayouts;
     const w = rect.width, h = rect.height, block = rect.id;
     if (!geometry?.layouts?.[orientation]?.[layoutId]?.[block - 1]) return false;
@@ -89,7 +90,7 @@
     const groups = new Map();
     for (const item of items) {
       const p = item.presentation;
-      if (p?.mode !== 'nsp' || p.geometry?.registryId !== 'nsp-4k' || !Object.hasOwn(APPS, item.appId)) continue;
+      if (p?.mode !== 'nsp' || p.geometry?.registryId !== 'nsp-4k' || !hasOwn(APPS, item.appId)) continue;
       const name = (['news', 'school-systems', 'weather', 'menu', 'gallery'].includes(item.appId) ? item.sourceName || item.label :
         item.label || item.sourceName) || APPS[item.appId];
       const key = JSON.stringify([item.appId, name.trim().toLocaleLowerCase('cs')]);

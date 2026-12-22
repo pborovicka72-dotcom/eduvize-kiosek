@@ -11,7 +11,7 @@ const root = {
 const stage = { addEventListener() {}, querySelectorAll: () => [] };
 const context = {
   window: root, location: root.location, document: { getElementById: name => name === 'stage' ? stage : { hidden: true } },
-  URL, innerWidth: 3840, innerHeight: 2160,
+  URL, AbortController, innerWidth: 3840, innerHeight: 2160,
   setTimeout(callback) { idle = callback; return 1; }, clearTimeout() {}, setInterval() { return 1; },
 };
 const source = fs.readFileSync(new URL('../player-runtime.js', import.meta.url), 'utf8')

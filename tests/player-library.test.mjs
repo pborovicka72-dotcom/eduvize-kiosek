@@ -3,9 +3,13 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const root = { EduvizeNSPLayouts: { layouts: { landscape: { 1: [[3840, 2160]] } }, positions: { landscape: { 1: [[0, 0]] } } }, location: { origin: 'https://test.local' } };
-vm.runInNewContext(fs.readFileSync(new URL('../player-model.js', import.meta.url), 'utf8'), { window: root, URL });
+const context = vm.createContext({ window: root, URL });
+vm.runInContext('Object.hasOwn = undefined', context);
+vm.runInContext(fs.readFileSync(new URL('../player-model.js', import.meta.url), 'utf8'), context);
 const { libraryGroups } = root.EduvizePlayerModel;
 const id = n => n.toString(16).padStart(32, '0');
+assert.equal(root.EduvizePlayerModel.validate({ version: 1, orientation: 'landscape', layoutId: 1,
+  segments: [{ id: 1, entries: [{ appId: 'wisdom', outputId: id(1), seconds: 30 }] }] }).segments[0].entries.length, 1);
 function item(n, appId, sourceName, segmentId, publishedAt, mode = 'nsp', label = '', interaction = 'display') {
   return { id: id(n), appId, sourceName, label, publishedAt, publishedRevision: n,
     presentation: { mode, interaction, geometry: { registryId: 'nsp-4k', orientation: 'landscape', layoutId: 2, segmentId } } };

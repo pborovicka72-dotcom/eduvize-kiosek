@@ -9,7 +9,11 @@
   const preview = new URL(location.href).searchParams.get('preview') === '1' && root.parent !== root;
   const client = root.EduvizeOutputClient.create({ origin: location.origin });
   let revision = 0, players = [], currentConfig = null, stopped = false;
-  function report(message) { status.textContent = message; status.hidden = !message; }
+  function report(message, kind = '') {
+    status.textContent = message;
+    status.hidden = !message;
+    if (status.dataset) status.dataset.kind = kind;
+  }
   function discard(frame) { frame?._surfaceObserver?.disconnect(); frame?.remove(); }
   function visibleSurface(frame) {
     try {
@@ -156,7 +160,7 @@
       if ([401, 403, 404, 410].includes(error?.status) || !currentConfig) {
         stop(); revision = 0; currentConfig = null;
         report('Přehrávač není dostupný. Připojení se zkusí znovu.');
-      } else report('Připojení je přerušené. Zobrazuji poslední ověřený obsah.');
+      } else report('Spojení přerušeno · zkouším obnovit', 'offline');
     }
   }
   root.addEventListener('resize', size);

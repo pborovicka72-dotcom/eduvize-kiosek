@@ -61,7 +61,8 @@ const root = {
   requestAnimationFrame(callback) { queueMicrotask(callback); },
   setTimeout, clearTimeout,
 };
-const context = { window: root, location: root.location, document: { getElementById: id => id === 'stage' ? stage : status,
+const documentElement = { dataset: {} };
+const context = { window: root, location: root.location, document: { documentElement, getElementById: id => id === 'stage' ? stage : status,
   createElement: tag => tag === 'iframe' ? new Frame() : new Box() },
   MutationObserver: class { constructor(callback) { this.callback = callback; }
     observe(target) { observers.push({ target, callback: this.callback }); }
@@ -74,6 +75,7 @@ const context = { window: root, location: root.location, document: { getElementB
 vm.runInNewContext(fs.readFileSync(new URL('../player-runtime.js', import.meta.url), 'utf8'), context);
 listeners.get('message')({ origin: root.location.origin, source: parent,
   data: { type: 'eduvize-player-preview', config } });
+assert.equal(documentElement.dataset.kioskPublicationState, 'ready', 'native watchdog must recognize a ready player');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 await delay(5);
 assert.equal(frames.length, 1);
@@ -119,3 +121,4 @@ assert.equal(frames.at(-1).isConnected, false,
   'a renderer rejected by publication validation must not remain as a hidden iframe');
 assert.equal(stage.boxes.at(-1).querySelectorAll('iframe').length, 0);
 listeners.get('pagehide')();
+assert.equal(documentElement.dataset.kioskPublicationState, 'pending');

@@ -234,6 +234,9 @@
    const rank={kiosk:3,web:2,nsp:1};
    return (rank[a.mode]||0)-(rank[b.mode]||0)||a.publishedAt.localeCompare(b.publishedAt)||a.id.localeCompare(b.id);
   }
+  function newestPublication(a,b){
+   return a.publishedAt.localeCompare(b.publishedAt)||a.id.localeCompare(b.id);
+  }
   async function outputChoicesUncached(appId){
    if(!Object.hasOwn(names,appId))throw Error('Neznámá aplikace.');
    const auth=root.EduvizeAdminAuth;await auth?.ready;const state=auth?.status();
@@ -324,7 +327,7 @@
    }
    if(item.target==='transport')return rows[0]||null;
    if(item.target==='day-progress'||item.target==='school-calendar')return rows.sort(preferredOutput).at(-1)||null;
-   if(item.target==='school-systems')return rows.filter(row=>row.schoolSettings?.provider===schoolSystem?.provider&&row.schoolSettings?.view===(schoolSettings(item).view||schoolSystem?.view)).sort(preferredOutput).at(-1)||null;
+   if(item.target==='school-systems')return rows.filter(row=>row.schoolSettings?.provider===schoolSystem?.provider&&row.schoolSettings?.view===(schoolSettings(item).view||schoolSystem?.view)).sort(newestPublication).at(-1)||null;
    const current=canonicalOutput(item.appUrl);
    if(current){const found=rows.find(row=>row.url===current.href);if(found)return found;}
    if(rows.length===1)return rows[0];
@@ -339,6 +342,10 @@
    return rows.length===1?rows[0]:null;
   }
   function pickPublished(item,result,schoolSystem){
+   if(item.target==='school-systems'){
+    const view=schoolSettings(item).view||schoolSystem?.view;
+    return result.allItems.filter(row=>row.schoolSettings?.provider===schoolSystem?.provider&&row.schoolSettings?.view===view).sort(newestPublication).at(-1)||null;
+   }
    // Documents have no source selector. Their published payload contains a
    // prepared media list, so its sourceKey differs from the saved draft and
    // cannot be used to match Web/NSP and Kiosk publications.
@@ -355,6 +362,15 @@
   }
   async function resolveOutput(item,{prepare=true}={}){
    if(item.type!=='app'||!Object.hasOwn(names,item.target))throw Error('Vyberte aplikaci Eduvize.');
+   // The current school overview is defined by the saved School Systems app.
+   // Materialize that exact configuration instead of following an older Kiosk snapshot.
+   if(prepare&&item.target==='school-systems'){
+    const school=await currentSchoolSystem();
+    if((schoolSettings(item).view||school.view)===school.view){
+     const output=await root.EduvizeKioskAutoOutputs.ensure('school-systems');
+     return {...output,mode:'kiosk'};
+    }
+   }
    const [initial,schoolSystem]=await Promise.all([outputChoices(item.target),item.target==='school-systems'?currentSchoolSystem():Promise.resolve(null)]);let result=initial;result.check();
    let selected=pickPublished(item,result,schoolSystem);
    if(!selected&&item.target==='gallery'){

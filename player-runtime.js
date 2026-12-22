@@ -10,7 +10,8 @@
   const client = root.EduvizeOutputClient.create({ origin: location.origin });
   let revision = 0, players = [], currentConfig = null, stopped = false;
   let fullscreen = null, fullscreenTimer = 0;
-  let remoteSession = null, remoteAck = 0, remotePoll = 0, remoteBusy = false;
+  let startupPending = 0, deferredPreloads = [];
+  let remoteSession = null, remoteAck = 0, remoteResult = null, remotePoll = 0, remoteBusy = false;
   const remoteKey = 'eduvize-player-remote:' + outputId;
   function storedSession() { try { return sessionStorage.getItem(remoteKey); } catch (_) { return null; } }
   function storeSession(value) { try { sessionStorage.setItem(remoteKey, JSON.stringify(value)); } catch (_) { /* The live connection remains in memory. */ } }
@@ -36,25 +37,36 @@
         remoteSession.revision = revision;
         storeSession(remoteSession);
         remoteAck = 0;
+        remoteResult = null;
       }
     }
       const state = await remoteRequest('/sessions/' + encodeURIComponent(remoteSession.id) + '/heartbeat',
-        { ack: remoteAck, snapshot: { title: 'Přehrávač', revision: String(revision), items: [] } }, remoteSession.owner);
+        { ack: remoteAck, result: remoteResult,
+          snapshot: { title: 'Přehrávač', revision: String(revision), items: [] } }, remoteSession.owner);
+      remoteResult = null;
       pairDigits.textContent = state.pairRequested ? state.pairCode : '';
       pairHost.hidden = !state.pairRequested;
       for (const command of state.commands || []) {
         if (command.sequence <= remoteAck) continue;
         const match = /^([sf])([1-8]):([a-f0-9]{32})$/.exec(command.id);
-        if (command.id === 'fullscreen:close') closeFullscreen();
-        else if (match) {
-          if (match[1] === 's') closeFullscreen();
-          players[Number(match[2]) - 1]?.select?.(match[3], match[1] === 'f');
-        }
+        let applied = false;
+        try {
+          if (command.id === 'fullscreen:close') { closeFullscreen(); applied = true; }
+          else if (match) {
+            if (match[1] === 's') closeFullscreen();
+            applied = await players[Number(match[2]) - 1]?.select?.(match[3], match[1] === 'f') === true;
+          }
+        } catch (_) { /* Report the failed selection to the controller. */ }
         remoteAck = command.sequence;
+        remoteResult = { sequence: command.sequence, requestId: command.requestId, applied };
+        await remoteRequest('/sessions/' + encodeURIComponent(remoteSession.id) + '/heartbeat',
+          { ack: remoteAck, result: remoteResult }, remoteSession.owner);
+        remoteResult = null;
       }
     } catch (error) {
       if ([401, 404, 410].includes(error.status)) {
         remoteSession = null;
+        remoteResult = null;
         discardSession();
         pairHost.hidden = true;
       }
@@ -184,10 +196,22 @@
     stage.append(box);
     fitSegment(box, Math.min(innerWidth / geometry.canvasWidth, innerHeight / geometry.canvasHeight));
     if (!segment.entries.length) { box.textContent = 'Segment ' + segment.id + ' · Přidejte výstup'; box.classList.add('player-segment--empty'); return { stop() { box.replaceChildren(); } }; }
-    let index = -1, timer = 0, active = null, cancelled = false, epoch = 0, firstPage = true;
+    let index = -1, timer = 0, active = null, cancelled = false, epoch = 0, firstPage = true, firstAttempt = true;
     const prepared = new Map();
+    const presentations = new Map();
     const schedule = (fn, ms) => { clearTimeout(timer); if (!fullscreen) timer = setTimeout(fn, ms); };
+    const firstSettled = () => {
+      if (!firstAttempt) return;
+      firstAttempt = false;
+      if (--startupPending === 0) {
+        const jobs = deferredPreloads;
+        deferredPreloads = [];
+        for (const job of jobs) job();
+      }
+    };
     async function verified(entry) {
+      const cached = presentations.get(entry.outputId);
+      if (cached && cached.until > Date.now()) return cached.presentation;
       const child = await client.getPublicOutput(entry.outputId);
       const g = child.presentation?.geometry;
       const compatible = child.presentation?.mode === 'web' ||
@@ -195,6 +219,7 @@
          g.orientation === currentConfig.orientation &&
          g.layoutId === currentConfig.layoutId && g.segmentId === segment.id);
       if (child.appId !== entry.appId || !compatible) throw Error('Výstup neodpovídá segmentu.');
+      presentations.set(entry.outputId, { presentation: child.presentation, until: Date.now() + 5 * 60 * 1000 });
       return child.presentation;
     }
     function frameFor(entry) {
@@ -221,6 +246,8 @@
             !doc.getElementById('documentLoading')?.getClientRects().length;
           if (entry.appId === 'transport') return !!doc.getElementById('rows');
           if (entry.appId === 'school-systems') return html.dataset.eduOutputReady === 'true';
+          if (entry.appId === 'weather') return !html.hasAttribute('data-weather-output-pending') &&
+            !doc.querySelector('.shell')?.hidden;
           return true;
         };
         const finish = (error) => {
@@ -287,20 +314,27 @@
       } catch (_) { /* The output remains visible without theme observation. */ }
     }
     async function show(nextIndex, expand = false) {
-      if (cancelled) return;
+      if (cancelled) return false;
       const ticket = ++epoch, entry = segment.entries[nextIndex];
+      let pending = null;
       try {
-        // Validate again at display time: a prepared output may have been revoked.
-        const presentation = await verified(entry);
-        if (cancelled || ticket !== epoch) return;
-        let pending = prepared.get(nextIndex);
+        // Start the renderer while the public output is being verified. The
+        // renderer enforces the same publication, so it remains hidden until
+        // both checks and its own content are ready.
+        const presentationRequest = verified(entry);
+        pending = prepared.get(nextIndex);
         if (!pending) {
           const result = frameFor(entry);
           pending = { frame: result.frame, loaded: result.loaded };
         }
-        const frame = await pending.loaded;
+        for (const [position, unused] of prepared) {
+          if (position === nextIndex) continue;
+          prepared.delete(position);
+          discard(unused.frame);
+        }
+        const [presentation, frame] = await Promise.all([presentationRequest, pending.loaded]);
         if (!frame) throw Error('Připravený výstup se nenačetl.');
-        if (cancelled || ticket !== epoch) { if (!prepared.has(nextIndex)) discard(frame); return; }
+        if (cancelled || ticket !== epoch) { if (!prepared.has(nextIndex)) discard(frame); return false; }
         prepared.delete(nextIndex);
         // The next frame is already laid out and loaded while the old one is visible.
         syncFrameSurface(frame);
@@ -309,8 +343,10 @@
         const previous = active;
         active = frame; index = nextIndex;
         if (previous && previous !== frame) discard(previous);
+        firstSettled();
         const following = (index + 1) % segment.entries.length;
-        prepare(following);
+        if (startupPending) deferredPreloads.push(() => { if (!cancelled) prepare(following); });
+        else prepare(following);
         schedule(() => show(following),
           (Math.max(entry.seconds, segment.entries.length === 1 ? 60 : 5) + (firstPage ? root.EduvizePageTiming.extra() : 0)) * 1000);
         if (presentation?.interaction === 'interactive') watchActivity(frame, () => {
@@ -320,37 +356,44 @@
         });
         if (expand) openFullscreen(box, frame, geometry);
         firstPage = false;
+        return true;
       } catch (error) {
+        if (cancelled || ticket !== epoch) { if (!prepared.has(nextIndex)) discard(pending?.frame); return false; }
         if (!cancelled && ticket === epoch) {
-          const failed = prepared.get(nextIndex);
-          if (failed) { prepared.delete(nextIndex); discard(failed.frame); }
+          if (prepared.get(nextIndex) === pending) prepared.delete(nextIndex);
+          discard(pending?.frame);
+          presentations.delete(entry.outputId);
+          firstSettled();
           if ([401, 403, 404, 410].includes(error?.status) && active?.dataset.outputId === entry.outputId) {
             discard(active); active = null;
           }
           schedule(() => show(segment.entries.length > 1 ? (nextIndex + 1) % segment.entries.length : nextIndex), 10000);
         }
+        return false;
       }
     }
     show(0);
     return { select(id, expand = false) { const position = segment.entries.findIndex(entry => entry.outputId === id);
-        if (position < 0) return;
+        if (position < 0) return false;
         if (position === index && active) {
           if (expand) openFullscreen(box, active, geometry);
           else schedule(() => show((index + 1) % segment.entries.length), segment.entries[index].seconds * 1000);
-          return;
+          return true;
         }
-        clearTimeout(timer); void show(position, expand);
+        clearTimeout(timer); return show(position, expand);
       },
       pause() { clearTimeout(timer); },
       resume() { if (!cancelled && index >= 0) schedule(() => show((index + 1) % segment.entries.length), segment.entries[index].seconds * 1000); },
-      stop() { cancelled = true; ++epoch; clearTimeout(timer); box.querySelectorAll('iframe').forEach(discard); box.replaceChildren(); } };
+      stop() { cancelled = true; ++epoch; clearTimeout(timer); for (const pending of prepared.values()) discard(pending.frame); prepared.clear(); box.querySelectorAll('iframe').forEach(discard); box.replaceChildren(); } };
   }
   function renderConfig(raw, nextRevision) {
     const config = model.validate(raw, { allowEmpty: preview });
     const geometry = model.layout(config.orientation, config.layoutId);
     stop(); currentConfig = config; revision = nextRevision;
+    startupPending = config.segments.filter(segment => segment.entries.length).length;
+    deferredPreloads = [];
     size(); players = config.segments.map((segment, i) => segmentPlayer(segment, geometry[i]));
-    if (!preview) { remoteSession = null; void ensureRemote(); }
+    if (!preview) { remoteSession = null; remoteResult = null; void ensureRemote(); }
     report('');
   }
   async function refresh() {

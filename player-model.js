@@ -63,5 +63,52 @@
     url.searchParams.set('edu-output', outputId);
     return url.href;
   }
-  root.EduvizePlayerModel = Object.freeze({ APPS, RENDERERS, layout, validate, empty, renderer });
+  function appSegmentAllowed(item, rect, orientation, layoutId) {
+    const appId = item?.appId, presentation = item?.presentation;
+    if (!Object.hasOwn(APPS, appId) || !rect || !presentation || presentation.mode !== 'nsp') return false;
+    const geometry = root.EduvizeNSPLayouts;
+    const w = rect.width, h = rect.height, block = rect.id;
+    if (!geometry?.layouts?.[orientation]?.[layoutId]?.[block - 1]) return false;
+    const interactive = presentation.interaction === 'interactive';
+    if (interactive && geometry.interactionAllowed(w, h, appId, 'nsp') !== true) return false;
+    const contentAllowed = () => orientation === 'portrait' && layoutId === 3 && [3, 4].includes(block) ||
+      geometry.contentAllowed(w, h, orientation, layoutId, block) === true;
+    if (['documents', 'menu', 'gallery', 'school-calendar'].includes(appId)) return contentAllowed();
+    if (appId === 'weather') {
+      if (item.sourceName === 'Meteostanice') return geometry.kioskAllowed(w, h, orientation, layoutId, block) === true;
+      return !interactive || contentAllowed();
+    }
+    if (appId === 'school-systems') {
+      if (!interactive && /(?:Suplování|Události|Veřejné akce)$/.test(item.sourceName || '')) return true;
+      const ratio = w / h;
+      return w >= 1200 && h >= 1000 && w * h >= 1900000 && ratio >= .55 && ratio <= 2.65;
+    }
+    return true;
+  }
+  function libraryGroups(items) {
+    const groups = new Map();
+    for (const item of items) {
+      const p = item.presentation;
+      if (p?.mode !== 'nsp' || p.geometry?.registryId !== 'nsp-4k' || !Object.hasOwn(APPS, item.appId)) continue;
+      const name = (['news', 'school-systems', 'weather', 'menu', 'gallery'].includes(item.appId) ? item.sourceName || item.label :
+        item.label || item.sourceName) || APPS[item.appId];
+      const key = JSON.stringify([item.appId, name.trim().toLocaleLowerCase('cs')]);
+      if (!groups.has(key)) groups.set(key, { key, appId: item.appId, name: name.trim(), links: [] });
+      groups.get(key).links.push(item);
+    }
+    for (const group of groups.values()) {
+      group.links.sort((a, b) => (b.publishedAt || '').localeCompare(a.publishedAt || '') ||
+        (b.publishedRevision || 0) - (a.publishedRevision || 0) || b.id.localeCompare(a.id));
+      group.members = group.links.slice();
+      const latest = new Map();
+      for (const link of group.links) {
+        const g = link.presentation.geometry;
+        const geometry = [g.orientation, g.layoutId, g.segmentId].join(':');
+        if (!latest.has(geometry)) latest.set(geometry, link);
+      }
+      group.links = [...latest.values()];
+    }
+    return [...groups.values()];
+  }
+  root.EduvizePlayerModel = Object.freeze({ APPS, RENDERERS, layout, validate, empty, renderer, libraryGroups, appSegmentAllowed });
 })(typeof window === 'undefined' ? globalThis : window);

@@ -155,7 +155,7 @@
   function stop() {
     closeFullscreen(false);
     for (const player of players) player.stop();
-    players = []; stage.replaceChildren();
+    players = []; stage.textContent = '';
   }
   function resetFullscreenTimer() {
     clearTimeout(fullscreenTimer);
@@ -198,7 +198,7 @@
     });
     stage.append(box);
     fitSegment(box, Math.min(innerWidth / geometry.canvasWidth, innerHeight / geometry.canvasHeight));
-    if (!segment.entries.length) { box.textContent = 'Segment ' + segment.id + ' · Přidejte výstup'; box.classList.add('player-segment--empty'); return { stop() { box.replaceChildren(); } }; }
+    if (!segment.entries.length) { box.textContent = 'Segment ' + segment.id + ' · Přidejte výstup'; box.classList.add('player-segment--empty'); return { stop() { box.textContent = ''; } }; }
     let index = -1, timer = 0, active = null, cancelled = false, epoch = 0, firstPage = true, firstAttempt = true;
     const prepared = new Map();
     const presentations = new Map();
@@ -389,7 +389,7 @@
       },
       pause() { clearTimeout(timer); },
       resume() { if (!cancelled && index >= 0) schedule(() => show((index + 1) % segment.entries.length), segment.entries[index].seconds * 1000); },
-      stop() { cancelled = true; ++epoch; clearTimeout(timer); for (const pending of prepared.values()) discard(pending.frame); prepared.clear(); box.querySelectorAll('iframe').forEach(discard); box.replaceChildren(); } };
+      stop() { cancelled = true; ++epoch; clearTimeout(timer); for (const pending of prepared.values()) discard(pending.frame); prepared.clear(); box.querySelectorAll('iframe').forEach(discard); box.textContent = ''; } };
   }
   function renderConfig(raw, nextRevision) {
     const config = model.validate(raw, { allowEmpty: preview });

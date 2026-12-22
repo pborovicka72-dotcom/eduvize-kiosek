@@ -18,11 +18,12 @@ class Frame {
     this.classList = classes('player-frame player-frame--loading');
     this.contentWindow = { location: { href: 'https://test.local/output' } };
     this.contentDocument = {
-      documentElement: { dataset: { eduOutputContentReady: '0' },
-        weatherPending: false, hasAttribute(name) { return name === 'data-weather-output-pending' && this.weatherPending; } },
-      getElementById: () => null,
-      shell: { hidden: true },
-      querySelector(selector) { return selector === '.shell' ? this.shell : null; },
+      documentElement: { dataset: { eduOutputContentReady: '0' } },
+      status: { hidden: false },
+      inner: { style: { visibility: 'hidden' } },
+      getElementById(id) { return id === 'status' ? this.status : null; },
+      querySelector: () => null,
+      querySelectorAll(selector) { return selector === 'iframe' ? [this.inner] : []; },
     };
     this.isConnected = true;
   }
@@ -99,14 +100,14 @@ listeners.get('message')({ origin: root.location.origin, source: parent,
     entries: [{ appId: 'weather', outputId: id(3), seconds: 5 }] }] } } });
 await delay(5);
 const weather = frames.at(-1);
-weather.contentDocument.documentElement.dataset.eduOutputContentReady = '1';
-weather.contentDocument.documentElement.weatherPending = true;
+weather.contentDocument.status.hidden = false;
+weather.contentDocument.inner.style.visibility = 'hidden';
 observers.forEach(item => item.callback());
 await delay(5);
 assert.equal(weather.classList.contains('player-frame--loading'), true,
   'weather must remain hidden while its live data is loading');
-weather.contentDocument.documentElement.weatherPending = false;
-weather.contentDocument.shell.hidden = false;
+weather.contentDocument.status.hidden = true;
+weather.contentDocument.inner.style.visibility = 'visible';
 observers.forEach(item => item.callback());
 await delay(5);
 assert.equal(weather.classList.contains('player-frame--loading'), false);

@@ -67,17 +67,35 @@
     if (!session) return;
     const value = await api('/sessions/' + encodeURIComponent(session.id) + '/state', undefined, session.controller);
     if (value.snapshot?.revision !== String(publication.publishedRevision)) throw Error('Publikace se změnila.');
+    return value;
   }
+  let commandPending = false;
   async function select(id, button) {
-    if (!session) return;
+    if (!session || commandPending) return;
+    commandPending = true;
     button.disabled = true;
     try {
+      const requestId = crypto.randomUUID();
       await api('/sessions/' + encodeURIComponent(session.id) + '/commands', {
-        id, revision: String(publication.publishedRevision), requestId: crypto.randomUUID()
+        id, revision: String(publication.publishedRevision), requestId
       }, session.controller);
-      say(id.startsWith('f') ? 'Obsah je na celé obrazovce.' : id === 'fullscreen:close' ? 'Rozložení obnoveno.' : 'Obsah byl vybrán.');
+      say('Načítám zvolený obsah na obrazovce…');
+      let confirmed = false;
+      for (let attempt = 0; attempt < 30; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        let current;
+        try { current = await state(); }
+        catch (error) { if (terminal(error)) throw error; else continue; }
+        if (current.commandResult?.requestId !== requestId) continue;
+        confirmed = true;
+        say(current.commandResult.applied
+          ? (id.startsWith('f') ? 'Obsah je na celé obrazovce.' : id === 'fullscreen:close' ? 'Rozložení obnoveno.' : 'Obsah byl vybrán.')
+          : 'Obsah se na obrazovce nepodařilo zobrazit.', !current.commandResult.applied);
+        break;
+      }
+      if (!confirmed) say('Obrazovka zobrazení nepotvrdila. Zkuste volbu znovu.', true);
     } catch (error) { say(error.message, true); }
-    finally { button.disabled = false; }
+    finally { button.disabled = false; commandPending = false; }
   }
   $('request').onclick = async () => {
     $('request').disabled = true;

@@ -236,6 +236,10 @@
         let readinessObserver, settled = false;
         const contentReady = doc => {
           const html = doc.documentElement;
+          // Weather's published route is an outer viewport wrapper. It never
+          // runs the shared output runtime, so it has no shared ready marker.
+          if (entry.appId === 'weather') return doc.getElementById('status')?.hidden === true &&
+            [...doc.querySelectorAll('iframe')].some(child => child.style.visibility === 'visible');
           if (html.dataset.eduOutputContentReady !== '1') return false;
           // A few adapters start their live-data read in onReady. Their own
           // visual readiness must also finish before the frame can be shown.
@@ -246,8 +250,6 @@
             !doc.getElementById('documentLoading')?.getClientRects().length;
           if (entry.appId === 'transport') return !!doc.getElementById('rows');
           if (entry.appId === 'school-systems') return html.dataset.eduOutputReady === 'true';
-          if (entry.appId === 'weather') return !html.hasAttribute('data-weather-output-pending') &&
-            !doc.querySelector('.shell')?.hidden;
           return true;
         };
         const finish = (error) => {

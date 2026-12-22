@@ -74,12 +74,15 @@
   }
   let interactionIdleSeconds = 30;
   async function loadInteractionIdle() {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3000);
     try {
-      const response = await fetch('/api/design-system/pagination', { cache: 'no-store', signal: AbortSignal.timeout(3000) });
+      const response = await fetch('/api/design-system/pagination', { cache: 'no-store', signal: controller.signal });
       if (!response.ok) return;
       const value = (await response.json()).interactionIdleSeconds;
       if (Number.isInteger(value) && value >= 5 && value <= 3600) interactionIdleSeconds = value;
     } catch (_) { /* Keep the safe default during a temporary outage. */ }
+    finally { clearTimeout(timeout); }
   }
   function report(message) { status.textContent = message; status.hidden = !message; }
   function discard(frame) { frame?._cancelLoad?.(); frame?._surfaceObserver?.disconnect(); frame?._activityObservers?.forEach(observer => observer.disconnect()); frame?.remove(); }

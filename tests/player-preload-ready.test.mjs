@@ -37,10 +37,10 @@ class Box {
   setAttribute() {}
   append(frame) { this.frames.push(frame); frames.push(frame); }
   querySelectorAll() { return this.frames.filter(frame => frame.isConnected); }
-  replaceChildren() { this.frames.forEach(frame => frame.remove()); this.frames = []; }
+  set textContent(value) { this.frames.forEach(frame => frame.remove()); this.frames = []; this._text = value; }
 }
 const stage = { style: style(), boxes: [], addEventListener() {}, append(box) { this.boxes.push(box); },
-  querySelectorAll() { return this.boxes; }, replaceChildren() { this.boxes = []; } };
+  querySelectorAll() { return this.boxes; }, set textContent(value) { this.boxes = []; this._text = value; } };
 const status = { textContent: '', hidden: false };
 const parent = { postMessage() {} };
 const id = n => n.toString(16).padStart(32, '0');
@@ -67,7 +67,7 @@ const context = { window: root, location: root.location, document: { getElementB
     observe(target) { observers.push({ target, callback: this.callback }); }
     disconnect() { const index = observers.findIndex(item => item.callback === this.callback);
       if (index >= 0) observers.splice(index, 1); } },
-  URL, AbortSignal, innerWidth: 3840, innerHeight: 2160,
+  URL, AbortController, AbortSignal, innerWidth: 3840, innerHeight: 2160,
   setTimeout: (callback, ms) => setTimeout(callback, ms === 5000 ? 35 : ms), clearTimeout,
   setInterval: () => 0, clearInterval() {},
 };

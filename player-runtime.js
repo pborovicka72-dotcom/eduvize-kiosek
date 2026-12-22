@@ -156,6 +156,7 @@
     closeFullscreen(false);
     for (const player of players) player.stop();
     players = []; stage.textContent = '';
+    document.documentElement.dataset.kioskPublicationState = 'pending';
   }
   function resetFullscreenTimer() {
     clearTimeout(fullscreenTimer);
@@ -399,6 +400,7 @@
     deferredPreloads = [];
     size(); players = config.segments.map((segment, i) => segmentPlayer(segment, geometry[i]));
     if (!preview) { remoteSession = null; remoteResult = null; void ensureRemote(); }
+    document.documentElement.dataset.kioskPublicationState = 'ready';
     report('');
   }
   async function refresh() {

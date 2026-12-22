@@ -18,9 +18,11 @@ class Frame {
     this.classList = classes('player-frame player-frame--loading');
     this.contentWindow = { location: { href: 'https://test.local/output' } };
     this.contentDocument = {
-      documentElement: { dataset: { eduOutputContentReady: '0' } },
+      documentElement: { dataset: { eduOutputContentReady: '0' },
+        weatherPending: false, hasAttribute(name) { return name === 'data-weather-output-pending' && this.weatherPending; } },
       getElementById: () => null,
-      querySelector: () => null,
+      shell: { hidden: true },
+      querySelector(selector) { return selector === '.shell' ? this.shell : null; },
     };
     this.isConnected = true;
   }
@@ -46,13 +48,13 @@ const config = { orientation: 'landscape', layoutId: 1, segments: [{ id: 1,
     { appId: 'menu', outputId: id(2), seconds: 5 }] }] };
 const root = {
   parent, location: { href: 'https://test.local/player.html?preview=1', origin: 'https://test.local' },
-  EduvizePlayerModel: { APPS: { wisdom: 'Moudrost dne', menu: 'Jídelníček' }, validate: value => value,
+  EduvizePlayerModel: { APPS: { wisdom: 'Moudrost dne', menu: 'Jídelníček', weather: 'Počasí' }, validate: value => value,
     layout: () => [{ id: 1, x: 0, y: 0, width: 3840, height: 2160,
       canvasWidth: 3840, canvasHeight: 2160 }],
     renderer: (_, outputId) => 'https://test.local/output/' + outputId },
   EduvizePageTiming: { load: async () => {}, extra: () => 0 },
   EduvizeOutputClient: { create: () => ({ getPublicOutput: async outputId =>
-    ({ appId: outputId === id(2) ? 'menu' : 'wisdom',
+    ({ appId: outputId === id(2) ? 'menu' : outputId === id(3) ? 'weather' : 'wisdom',
       presentation: { mode: 'web', interaction: 'display' } }) }) },
   addEventListener(type, callback) { listeners.set(type, callback); },
   requestAnimationFrame(callback) { queueMicrotask(callback); },
@@ -92,4 +94,27 @@ observers.forEach(item => item.callback());
 await delay(5);
 assert.equal(frames[1].classList.contains('player-frame--loading'), false);
 assert.equal(frames[0].isConnected, false);
+listeners.get('message')({ origin: root.location.origin, source: parent,
+  data: { type: 'eduvize-player-preview', config: { ...config, segments: [{ id: 1,
+    entries: [{ appId: 'weather', outputId: id(3), seconds: 5 }] }] } } });
+await delay(5);
+const weather = frames.at(-1);
+weather.contentDocument.documentElement.dataset.eduOutputContentReady = '1';
+weather.contentDocument.documentElement.weatherPending = true;
+observers.forEach(item => item.callback());
+await delay(5);
+assert.equal(weather.classList.contains('player-frame--loading'), true,
+  'weather must remain hidden while its live data is loading');
+weather.contentDocument.documentElement.weatherPending = false;
+weather.contentDocument.shell.hidden = false;
+observers.forEach(item => item.callback());
+await delay(5);
+assert.equal(weather.classList.contains('player-frame--loading'), false);
+listeners.get('message')({ origin: root.location.origin, source: parent,
+  data: { type: 'eduvize-player-preview', config: { ...config, segments: [{ id: 1,
+    entries: [{ appId: 'weather', outputId: id(4), seconds: 5 }] }] } } });
+await delay(5);
+assert.equal(frames.at(-1).isConnected, false,
+  'a renderer rejected by publication validation must not remain as a hidden iframe');
+assert.equal(stage.boxes.at(-1).querySelectorAll('iframe').length, 0);
 listeners.get('pagehide')();

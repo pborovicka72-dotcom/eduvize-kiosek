@@ -3,7 +3,8 @@
  const base=()=>document.getElementById('contentFrame');
  const entries=new Map();
  let active=null,revision='',queue=[],running=0;
- const eligible=item=>['app','document','image','url','page'].includes(item.type);
+ // Render PDFs only after the final kiosk content rectangle is assigned.
+ const eligible=item=>['app','image','url','page'].includes(item.type);
  const key=item=>item.id||[item.type,item.target,item.appUrl].join(':');
  const signature=item=>JSON.stringify([item.type,item.target,item.appUrl,item.previewError]);
  function report(entry,status,message=''){

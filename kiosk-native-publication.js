@@ -7,6 +7,7 @@ function mediaPresentation(snapshot,entry,origin){
  if(entry.mime!=='application/pdf')return {url:new URL(entry.url,origin).href,sandbox:''};
  const viewer=new URL('/eduvize-kiosek/document-viewer.html',origin);
  viewer.searchParams.set('edu-output',snapshot.id);viewer.searchParams.set('media',entry.id);
+ viewer.searchParams.set('viewMode','kiosk');viewer.searchParams.set('interaction','interactive');viewer.searchParams.set('output','kiosk');
  return {url:viewer.href,sandbox:'allow-scripts allow-same-origin'};
 }
 function create(snapshot,{origin,canonicalSlot}){

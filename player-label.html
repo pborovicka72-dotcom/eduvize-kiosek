@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Eduvize | Štítek Přehrávače</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e8eff0;color:#294650;font:15px/1.3 system-ui,sans-serif}.toolbar{display:flex;justify-content:center;align-items:center;gap:1rem;padding:1rem}.toolbar button{border:0;border-radius:.5rem;background:#294650;color:white;font:inherit;padding:.7rem 1rem;cursor:pointer}.label{width:90mm;height:60mm;margin:1rem auto;background:white;border:1px solid #c2d5d8;border-radius:4mm;display:grid;grid-template-columns:42mm 1fr;align-items:center;gap:3mm;padding:4mm;box-shadow:0 6px 24px #29465022}.label img{display:block;width:40mm;height:40mm;object-fit:contain}.brand{font-weight:800;font-size:19px;color:#294650}.brand b{color:#05a7a3}.title{font-weight:700;font-size:17px;margin:.3rem 0}.hint{font-size:11px}.short{font-size:10px;color:#597076;word-break:break-all;margin-top:.5rem}#error{color:#a5332f;text-align:center}@page{size:A4;margin:0}@media print{html,body{width:100%;margin:0;background:white;print-color-adjust:exact;-webkit-print-color-adjust:exact}.toolbar,#error{display:none}.label{margin:20mm auto 0;border:0;border-radius:0;box-shadow:none;break-inside:avoid;page-break-inside:avoid}body.label-paper .label{margin:0}}
+</style><style id="paper-size"></style></head><body><div class="toolbar"><span>Štítek k obrazovce · 90 × 60 mm</span><label>Papír <select id="paper"><option value="a4">A4</option><option value="label">90 × 60 mm</option></select></label><button id="print" type="button">Vytisknout štítek</button></div><div class="label"><img id="qr" alt="QR kód pro ovladač Přehrávače"><div><div class="brand"><b>Edu</b>vize</div><div class="title">Ovladač</div><div class="hint">Načtěte telefonem. Kód pro připojení se zobrazí na obrazovce.</div><div class="short" id="screen"></div></div></div><p id="error" role="alert"></p><script>
+  const id = new URL(location.href).searchParams.get('screen');
+  if (!/^[a-f0-9]{32}$/.test(id || '')) document.getElementById('error').textContent = 'Neplatný výstup Přehrávače.';
+  else { document.getElementById('qr').src = '/api/player-remote/label/' + id + '.svg'; document.getElementById('screen').textContent = 'Obrazovka ' + id.slice(0, 8); }
+  document.getElementById('print').onclick = () => {
+    if (!/^[a-f0-9]{32}$/.test(id || '') || !document.getElementById('qr').complete || !document.getElementById('qr').naturalWidth) { document.getElementById('error').textContent = 'QR kód není dostupný. Zkontrolujte publikování obrazovky.'; return; }
+    const labelPaper = document.getElementById('paper').value === 'label';
+    document.body.classList.toggle('label-paper', labelPaper);
+    document.getElementById('paper-size').textContent = labelPaper ? '@page{size:90mm 60mm;margin:0}' : '@page{size:A4;margin:0}';
+    print();
+  };
+</script></body></html>

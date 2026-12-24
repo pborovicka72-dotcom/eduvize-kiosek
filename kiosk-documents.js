@@ -24,7 +24,9 @@
     const panel=node('div','document-button-editor');
     const loadStatus=node('p','edu-upload-status');loadStatus.setAttribute('role','status');loadStatus.setAttribute('aria-live','polite');
     const label=node('label','edu-admin__field','Dokument z aplikace Dokumenty');const select=node('select');function fillDocuments(){const id=assignedId(item);select.replaceChildren(new Option('Vyberte dokument…',''));for(const doc of documents)select.append(new Option(doc.name,String(doc.id)));select.value=documents.some(doc=>String(doc.id)===id)?id:'';if(id&&!select.value)loadStatus.textContent='Přiřazený soubor není v aplikaci Dokumenty. Vyberte dokument z jejího seznamu.';}fillDocuments();label.append(select);panel.append(label);
-    select.onchange=()=>{if(!select.value)return;item.target=viewer(select.value);item.label=select.selectedOptions[0].textContent;onChange();};
+    const titleLabel=node('label','edu-admin__field','Titulek tlačítka');const titleInput=node('input');titleInput.type='text';titleInput.maxLength=120;titleInput.value=item.label||'';titleInput.placeholder='Například Školní řád';
+    titleInput.onchange=()=>{item.label=titleInput.value.trim();onChange();};titleLabel.append(titleInput);panel.append(titleLabel);
+    select.onchange=()=>{if(!select.value)return;const previous=documents.find(doc=>String(doc.id)===assignedId(item))?.name;item.target=viewer(select.value);if(!item.label||item.label==='Nové tlačítko'||item.label===previous)item.label=select.selectedOptions[0].textContent;titleInput.value=item.label;onChange();};
     panel.append(loadStatus);
     const form=node('form','edu-document-upload');
     const fields=node('div','edu-admin__field-grid');
@@ -33,7 +35,7 @@
     const button=node('button','edu-admin__button','Nahrát dokument');button.type='submit';
     const progress=node('div');progress.hidden=true;progress.setAttribute('aria-live','polite');const bar=node('progress');bar.max=100;bar.value=0;const message=node('div');progress.append(bar,message);form.append(fields,button,progress);panel.append(form);host.append(panel);
     views.add({panel,fill:fillDocuments});
-    const assign=result=>{remember(result);item.target=viewer(result.id);item.label=result.name;onChange();};
+    const assign=result=>{const previous=documents.find(doc=>String(doc.id)===assignedId(item))?.name;remember(result);item.target=viewer(result.id);if(!item.label||item.label==='Nové tlačítko'||item.label===previous)item.label=result.name;titleInput.value=item.label;onChange();};
     root.EduvizeDocumentUpload.bind({form,file,category,button,progress,bar,message,getToken:token,endpoint:base+'/api/admin/documents',scope:'documents',onSuccess:assign});
     void (async()=>{
       await root.EduvizeAdminAuth.ready;

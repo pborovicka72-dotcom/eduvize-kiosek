@@ -3,9 +3,11 @@
  'use strict';
  const isLocal=origin=>{try{return ['localhost','127.0.0.1','[::1]'].includes(new URL(origin).hostname);}catch{return false;}};
  const API=root.EduvizeKioskEnvironment.origin;
+ let verifiedPreviewToken=null,verifiedPreviewUntil=0;
  async function url(config,base,profileId,{previewOnly=false}={}){
-  const u=new URL('./index.html',base),mode=['web','kiosk'].includes(config.outputType)?config.outputType:'nsp';
+  const u=new URL('./index.html',base),mode=config.outputType==='kiosk'?'kiosk':'nsp';
   const snapshot=structuredClone(config);
+  snapshot.outputType=mode;
   for(const key of ['previewView','previewPage','previewRevision','previewReset'])delete snapshot[key];
   const raw=new TextEncoder().encode(JSON.stringify(snapshot));
   const bytes=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
@@ -35,6 +37,7 @@
   return output;
  }
  async function previewToken(){
+  if(verifiedPreviewToken&&Date.now()<verifiedPreviewUntil)return verifiedPreviewToken;
   // Loopback development is deliberately separate from hosted school outputs.
   if(isLocal(root.location?.origin))return null;
   try{
@@ -62,6 +65,7 @@
    const response=await fetch(API+'/api/admin-session/validate?scope=configurations',{headers:{Authorization:'Bearer '+token},cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)});
    if(!response.ok)return null;const data=await response.json();
    const valid=data.valid===true&&data.scope==='configurations'&&/^[a-f0-9]{32}$/.test(data.schoolId||'')&&Number(data.expiresAt)>Date.now()/1000;
+   if(valid){verifiedPreviewToken=token;verifiedPreviewUntil=Math.min(Date.now()+15000,Number(data.expiresAt)*1000);}
    return valid?token:null;
   }catch{return null;}
  }

@@ -62,7 +62,7 @@
     if(!rect)throw Error('Unknown kiosk publication geometry');[w,h]=rect;
    }else if(p.mode==='kiosk'){w=g.width;h=g.height;}
    if(p.mode==='web'){Object.assign(main.style,{position:'',width:'',height:'',transform:'',left:'',top:''});}
-   else Object.assign(main.style,{position:'absolute',width:w+'px',height:h+'px',left:'50%',top:'50%',transform:'translate(-50%,-50%) scale('+Math.min(clock.innerWidth/w,clock.innerHeight/h)+')',transformOrigin:'center'});
+   else Object.assign(main.style,{position:'absolute',width:w+'px',height:h+'px',left:window.EduvizeNSPViewportFit.native(clock.innerWidth,clock.innerHeight,w,h)?'0':'50%',top:window.EduvizeNSPViewportFit.native(clock.innerWidth,clock.innerHeight,w,h)?'0':'50%',transform:window.EduvizeNSPViewportFit.native(clock.innerWidth,clock.innerHeight,w,h)?'none':'translate(-50%,-50%) scale('+window.EduvizeNSPViewportFit.scale(clock.innerWidth,clock.innerHeight,w,h)+')',transformOrigin:'center'});
   }
   function apply(p,metrics){
    presentation=p;main.dataset.mode=p.mode;main.dataset.interaction=p.interaction;main.dataset.layout=p.kioskLayout||'menu';

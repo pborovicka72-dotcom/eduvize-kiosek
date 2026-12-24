@@ -3,6 +3,11 @@
  const base=()=>document.getElementById('contentFrame');
  const entries=new Map();
  let active=null,revision='',queue=[],running=0;
+ // A signage-sized publication runs inside a scaled viewport on phones.
+ // Keeping several hidden 4K documents alive exhausts mobile WebKit.
+ function constrainedHost(){
+  try{return (root.top||root).innerWidth<=900;}catch{return root.innerWidth<=900;}
+ }
  // Render PDFs only after the final kiosk content rectangle is assigned.
  const eligible=item=>['app','image','url','page'].includes(item.type);
  const key=item=>item.id||[item.type,item.target,item.appUrl].join(':');
@@ -18,10 +23,15 @@
   revision=nextRevision;queue=[];active=null;
   for(const entry of entries.values())remove(entry);
  }
+ function suspend(){queue=[];for(const entry of [...entries.values()])remove(entry);}
  function deactivate(){hide(active);active=null;base().classList.remove('hidden');base().style.opacity='';base().style.pointerEvents='';}
  function current(){return active?.frame||base();}
- function readyUrl(item){
+ function readyUrl(item,latestDetails){
   const entry=entries.get(key(item));
+  if(entry&&latestDetails&&(entry.url!==new URL(latestDetails.url,location.href).href||entry.details?.childOutputId!==latestDetails.childOutputId||entry.details?.childPublishedRevision!==latestDetails.childPublishedRevision)){
+   remove(entry);
+   return null;
+  }
   return entry?.url&&entry.status!=='error'&&entry.revision===revision&&entry.signature===signature(item)?new URL(entry.url,location.href):null;
  }
  function isReady(url){return [...entries.values()].some(entry=>entry.url===url&&entry.status==='ready'&&entry.revision===revision);}
@@ -29,7 +39,8 @@
   if(!active?.frame||document.body.classList.contains('menu-layout'))return;
   const rect=base().getBoundingClientRect();
   if(!rect.width||!rect.height)return;
-  Object.assign(active.frame.style,{left:rect.left+'px',top:rect.top+'px',width:rect.width+'px',height:rect.height+'px'});
+  const scale=document.body.classList.contains('zoom-frame')?Number(getComputedStyle(document.documentElement).getPropertyValue('--embedded-scale'))||1:1;
+  Object.assign(active.frame.style,{left:rect.left+'px',top:rect.top+'px',width:rect.width/scale+'px',height:rect.height/scale+'px',transform:scale===1?'':'scale('+scale+')',transformOrigin:'top left'});
  }
  root.addEventListener('resize',syncRect);
  function activate(url){
@@ -50,6 +61,7 @@
   }
  }
  function warm(items,resolve,readyCheck=()=>true){
+  if(constrainedHost()){suspend();return;}
   const wanted=new Set(items.filter(eligible).map(key));
   for(const entry of entries.values())if(entry!==active&&(!wanted.has(entry.key)||entry.signature!==signature(items.find(item=>key(item)===entry.key))))remove(entry);
   for(const item of items){
@@ -69,7 +81,7 @@
     frame.className='kiosk-cached-frame';frame.title=item.label||'Otevřený obsah';
     frame.referrerPolicy='strict-origin-when-cross-origin';frame.setAttribute('scrolling','yes');
     frame.setAttribute('sandbox',details.sandbox||'allow-scripts allow-same-origin allow-forms');
-    frame.setAttribute('allow',details.allow||'autoplay; fullscreen');
+    frame.setAttribute('allow',details.allow||'autoplay; fullscreen');frame.allowFullscreen=true;
     frame.style.opacity='0';frame.style.pointerEvents='none';entry.frame=frame;
     const wrap=document.querySelector('.wrap');wrap.insertBefore(frame,document.getElementById('navigationActions'));
     const loadingStarted=Date.now();
@@ -86,5 +98,5 @@
   }
   pump();
  }
- root.EduvizeKioskFramePool=Object.freeze({active:current,activate,deactivate,reset,warm,readyUrl,isReady});
+ root.EduvizeKioskFramePool=Object.freeze({active:current,activate,deactivate,reset,suspend,warm,readyUrl,isReady,syncRect});
 })(window);

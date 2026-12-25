@@ -57,9 +57,9 @@ const raw=Buffer.from(JSON.stringify(config)),legacy=['?config='+raw.toString('b
 const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
 {
  const f=fixture(),u=await f.api.url(config,origin+'/config.html',profile);f.setActive(false);
- const frame={src:'about:blank',classList:{remove(){}}},hero={classList:{add(){}}},style={setProperty(){}},classes={add(){},remove(){}};
- const c={PUBLIC:false,URL,URLSearchParams,TextEncoder,btoa,location:{href:u.href},sp:u.searchParams,config:await f.api.read(u),$:id=>id==='contentFrame'?frame:hero,activeFrame:()=>frame,window:{EduvizeOutputModes:{mode:()=> 'kiosk'}},document:{body:{classList:classes},documentElement:{style}},inFrame:false,updateNav(){},navigateFrame:url=>{frame.src=url;},withHeaderStyle:url=>{url.searchParams.set('edu-profile',profile);return url;}};
- vm.runInNewContext(html.slice(html.indexOf('function openMenuSubpage('),html.indexOf('async function openContentLink(')),c);
+ const frame={src:'about:blank',setAttribute(){},classList:{remove(){}}},hero={classList:{add(){}}},style={setProperty(){}},classes={add(){},remove(){}};
+ const c={PUBLIC:false,PREVIEW:false,URL,URLSearchParams,TextEncoder,btoa,location:{href:u.href},sp:u.searchParams,config:await f.api.read(u),$:id=>id==='contentFrame'?frame:hero,activeFrame:()=>frame,window:{EduvizeOutputModes:{mode:()=> 'kiosk'}},document:{body:{classList:classes},documentElement:{style}},inFrame:false,updateNav(){},navigateFrame:url=>{frame.src=url;},withHeaderStyle:url=>{url.searchParams.set('edu-profile',profile);return url;}};
+ vm.runInNewContext(html.slice(html.indexOf('function menuSubpageUrl('),html.indexOf('async function openContentLink(')),c);
  c.openMenuSubpage('parents');const child=new URL(frame.src);
  assert.equal(child.searchParams.get('kiosk_id'),u.searchParams.get('kiosk_id'));assert.equal(child.searchParams.get('edu-profile'),profile);assert.equal(child.hash,'');
  for(const key of ['config','configz','preview'])assert.equal(child.searchParams.has(key),false);
@@ -78,5 +78,10 @@ const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
  const fn=html.slice(html.indexOf('async function getConfig()'),html.indexOf('function saveConfig('));
  const c={window:{EduvizeKioskOutputLink:f.api},location:{href:origin+'/'},normalizeKioskConfig:x=>x,localStorage:{getItem(){storageReads++;return JSON.stringify(config)}},KEY:'test',DEFAULT:config,structuredClone};vm.runInNewContext(fn,c);
  await assert.rejects(c.getConfig());assert.equal(storageReads,0);
+}
+// Every entrypoint that loads the authorization helper must bypass older browser caches.
+for(const name of ['index.html','config.html','deployment/consolidation-reference/admin_public/index.html','deployment/consolidation-reference/admin_public/config.html']){
+ const page=fs.readFileSync(new URL('../'+name,import.meta.url),'utf8');
+ assert(page.includes('kiosk-output-link.js?v=20261225-legacy-auth-r1'),name+' must load the reviewed authorization helper');
 }
 console.log('Legacy URL authorization, immutable embedded navigation and no-fallback regressions passed.');

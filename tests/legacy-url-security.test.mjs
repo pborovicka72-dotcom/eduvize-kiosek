@@ -79,4 +79,9 @@ const html=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
  const c={window:{EduvizeKioskOutputLink:f.api},location:{href:origin+'/'},normalizeKioskConfig:x=>x,localStorage:{getItem(){storageReads++;return JSON.stringify(config)}},KEY:'test',DEFAULT:config,structuredClone};vm.runInNewContext(fn,c);
  await assert.rejects(c.getConfig());assert.equal(storageReads,0);
 }
+// Every entrypoint that loads the authorization helper must bypass older browser caches.
+for(const name of ['index.html','config.html','deployment/consolidation-reference/admin_public/index.html','deployment/consolidation-reference/admin_public/config.html']){
+ const page=fs.readFileSync(new URL('../'+name,import.meta.url),'utf8');
+ assert(page.includes('kiosk-output-link.js?v=20261225-legacy-auth-r1'),name+' must load the reviewed authorization helper');
+}
 console.log('Legacy URL authorization, immutable embedded navigation and no-fallback regressions passed.');
